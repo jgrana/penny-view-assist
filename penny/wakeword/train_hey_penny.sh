@@ -30,6 +30,8 @@ if [ ! -f .installed ]; then
 fi
 # Colab ships torch; a Mac venv does not
 python3 -c "import torch, torchaudio" 2>/dev/null || pip -q install torch torchaudio
+# piper_train (the generator's model code) lives in the repo, not in the installed package
+export PYTHONPATH="$WORK/piper-sample-generator:${PYTHONPATH:-}"
 GEN="python3 -m piper_sample_generator --model piper-sample-generator/models/en_US-libritts_r-medium.pt --batch-size 100 --max-speakers 800"
 
 say "2/7 wake word samples"
