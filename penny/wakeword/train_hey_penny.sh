@@ -18,10 +18,6 @@ say() { echo; echo "===== [penny] $* ($(date +%H:%M:%S))"; }
 
 say "1/7 install"
 if [ ! -f .installed ]; then
-  if [ "$(uname)" = "Darwin" ]; then
-    # pymicro-features from a fork that builds on macOS (per the microWakeWord notebook)
-    pip -q install 'git+https://github.com/puddly/pymicro-features@puddly/minimum-cpp-version'
-  fi
   pip -q install 'git+https://github.com/whatsnowplaying/audio-metadata@d4ebb238e6a401bb1a5aaaac60c9e2b3cb30929f'
   [ -d microWakeWord ] || git clone -q https://github.com/kahrendt/microWakeWord
   pip -q install -e ./microWakeWord 'datasets<4' soundfile
