@@ -23,7 +23,7 @@ if [ ! -f .installed ]; then
   pip -q install -e ./microWakeWord 'datasets<4' soundfile
   [ -d piper-sample-generator ] || git clone -q https://github.com/rhasspy/piper-sample-generator
   pip -q install --no-deps ./piper-sample-generator
-  pip -q install piper-tts==1.3.0 webrtcvad 'setuptools<81'  # webrtcvad imports pkg_resources
+  pip -q install piper-tts==1.3.0 webrtcvad 'setuptools<81' tensorboard  # webrtcvad imports pkg_resources; training logs to TensorBoard
   curl -sfL -o piper-sample-generator/models/en_US-libritts_r-medium.pt \
     https://github.com/rhasspy/piper-sample-generator/releases/download/v2.0.0/en_US-libritts_r-medium.pt
   touch .installed
