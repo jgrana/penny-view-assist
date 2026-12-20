@@ -46,3 +46,9 @@ current camera API (`async_handle_async_webrtc_offer`).
 
 `custom:penny-camera` (config `stream`, `name`) shows the stream in a popup via an iframe of
 go2rtc's `stream.html?mode=mse`.
+
+## Front door card (2026.7.0-penny.13)
+
+`custom:penny-door` (config `camera`, `lock`, `status`, optional `title`) is the popup for the building
+intercom: live MJPEG picture, call status and one unlock button that calls `lock.unlock`. `demo: true`
+never sends the unlock; use it for previews. Opened by penny-ai's "Penny: front door" automation.
