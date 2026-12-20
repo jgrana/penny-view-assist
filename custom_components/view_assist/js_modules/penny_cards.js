@@ -12,7 +12,7 @@
  *   custom:penny-answer    question: "...", answer: "..."
  */
 
-const PENNY_VERSION = "0.1.0";
+const PENNY_VERSION = "0.2.0";
 
 const BASE_CSS = `
   :host { display: block; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1C1B18; }
@@ -22,7 +22,8 @@ const BASE_CSS = `
   .muted { color: #77736B; }
   .blue { color: #3B82F6; }
   ha-icon { display: inline-flex; }
-  .stack > * + * { margin-top: 20px; }
+  .stack > * + * { margin-top: 24px; }
+  .pad { padding: 20px 12px 12px; }
 `;
 
 const WEATHER = {
@@ -135,11 +136,11 @@ class PennyWeather extends PennyBase {
     }).join("");
 
     this.put(`
-      <div class="stack">
+      <div class="stack pad">
         <div class="now">
           <div class="label">${esc(this._config.title || "Weather right now")}</div>
           <div class="hero">
-            <div class="temp serif blue">${Math.round(a.temperature)}°</div>
+            <div class="temp serif blue">${Math.round(a.temperature)}<span class="deg">°</span></div>
             <div class="side">
               <div class="cond serif"><ha-icon icon="${icon}" style="color:${color}"></ha-icon>${esc(label)}</div>
               ${hi != null ? `<div class="hilo">High ${hi}°  ·  Low ${lo}°</div>` : ""}
@@ -153,7 +154,8 @@ class PennyWeather extends PennyBase {
       `
       .now { padding: 4px 4px 8px; }
       .hero { display: flex; align-items: center; gap: 36px; margin-top: 8px; }
-      .temp { font-size: 184px; line-height: .95; font-weight: 600; letter-spacing: -.02em; }
+      .temp { font-size: 184px; line-height: .95; font-weight: 600; letter-spacing: -.02em; display: flex; }
+      .deg { font-size: 96px; line-height: 1.1; margin-left: 4px; }
       .cond { font-size: 54px; display: flex; align-items: center; gap: 14px; }
       .cond ha-icon { --mdc-icon-size: 64px; }
       .hilo { font-size: 32px; margin-top: 10px; font-weight: 600; }
@@ -216,10 +218,20 @@ class PennyAgenda extends PennyBase {
       const when = allDay ? "All day" : `${fmt(s)}`;
       const until = allDay ? "" : `until ${fmt(e)}`;
       const c = colors[ev._cal] || palette[ents.indexOf(ev._cal) % palette.length];
+      const calName = (this._hass.states[ev._cal] && this._hass.states[ev._cal].attributes.friendly_name) || "";
+      const now = Date.now();
+      let chip = "";
+      if (!allDay && this._config.day !== "tomorrow") {
+        if (s.getTime() <= now && e.getTime() > now) chip = `<span class="chip now">Happening now</span>`;
+        else if (s.getTime() > now) {
+          const mins = Math.round((s.getTime() - now) / 60000);
+          chip = `<span class="chip">${mins < 60 ? `In ${mins} min` : `In ${Math.round(mins / 60)} hr${Math.round(mins / 60) > 1 ? "s" : ""}`}</span>`;
+        } else chip = `<span class="chip past">Earlier</span>`;
+      }
       return `<div class="ev" style="--c:${c}"><div class="when"><div class="t">${esc(when)}</div><div class="u muted">${esc(until)}</div></div>
-        <div class="what"><div class="title">${esc(ev.summary)}</div>${ev.location ? `<div class="loc muted">${esc(ev.location)}</div>` : ""}</div></div>`;
+        <div class="what"><div class="cal" style="color:${c}">${esc(calName)}</div><div class="title">${esc(ev.summary)}</div>${ev.location ? `<div class="loc muted">${esc(ev.location)}</div>` : ""}${chip}</div></div>`;
     }).join("");
-    this.put(`<div class="stack"><div><div class="label">${title}</div><div class="h serif">${esc(dateStr)}</div></div>
+    this.put(`<div class="stack pad"><div><div class="label">${title}</div><div class="h serif">${esc(dateStr)}</div></div>
       <div class="card list">${body}</div></div>`,
       `
       .h { font-size: 64px; margin-top: 6px; line-height: 1.05; }
@@ -231,6 +243,10 @@ class PennyAgenda extends PennyBase {
       .u { font-size: 22px; margin-top: 4px; }
       .title { font-size: 36px; font-weight: 600; line-height: 1.2; }
       .loc { font-size: 24px; margin-top: 6px; }
+      .cal { font-size: 20px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
+      .chip { display: inline-block; margin-top: 12px; font-size: 22px; font-weight: 600; color: #3B82F6; background: #EFF6FF; padding: 6px 16px; border-radius: 999px; }
+      .chip.now { color: #047857; background: #ECFDF5; }
+      .chip.past { color: #8A857C; background: #F4F1EC; }
       .empty { font-size: 32px; padding: 36px 0; text-align: center; }
       `);
   }
@@ -242,6 +258,7 @@ class PennyList extends PennyBase {
     this._items = null;
     this.render();
     const entity = this._config.entity || "todo.shopping_list";
+    if (this._config.items) { this._items = this._config.items.map((x) => (typeof x === "string" ? { summary: x, status: "needs_action" } : x)); this.render(); return; }
     try {
       this._unsub = await this._hass.connection.subscribeMessage(
         (msg) => { this._items = msg.items || []; this.render(); },
@@ -269,7 +286,7 @@ class PennyList extends PennyBase {
         + done.map((i) => `<div class="it done"><span class="box on"><ha-icon icon="mdi:check"></ha-icon></span><span>${esc(i.summary)}</span></div>`).join("");
       this._count = open.length;
     }
-    this.put(`<div class="stack"><div><div class="label">${this._count != null ? `${this._count} to get` : "List"}</div><div class="h serif">${esc(name)}</div></div>
+    this.put(`<div class="stack pad"><div><div class="label">${this._count != null ? `${this._count} ${this._count === 1 ? "item" : "items"}` : "List"}</div><div class="h serif">${esc(name)}</div></div>
       <div class="card list">${body}</div></div>`,
       `
       .h { font-size: 64px; margin-top: 6px; }
@@ -296,7 +313,7 @@ class PennyTimer extends PennyBase {
   disconnectedCallback() { clearInterval(this._tick); }
   timers() {
     const st = this._hass && this._hass.states[this._config.entity || "sensor.kitchen"];
-    const t = (st && st.attributes.timers) || [];
+    const t = this._config.timers || (st && st.attributes.timers) || [];
     return t.filter((x) => x.status !== "expired" || this._config.show_expired);
   }
   render() {
@@ -315,7 +332,7 @@ class PennyTimer extends PennyBase {
         <svg viewBox="0 0 360 360"><circle cx="180" cy="180" r="${r}" class="track"/><circle cx="180" cy="180" r="${r}" class="prog" style="stroke-dasharray:${c};stroke-dashoffset:${c * (1 - frac)}"/></svg>
         <div class="center"><div class="left serif">${text}</div><div class="nm muted">${esc(t.name || t.friendly_name || "Timer")}</div></div></div>`;
     }).join("");
-    this.put(`<div class="stack"><div class="label">${list.length > 1 ? `${list.length} timers` : "Timer"}</div>
+    this.put(`<div class="stack pad"><div class="label">${list.length > 1 ? `${list.length} timers` : "Timer"}</div>
       ${items ? `<div class="grid">${items}</div>` : `<div class="card empty muted">No timers running.</div>`}</div>`,
       `
       .grid { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; }
@@ -339,7 +356,7 @@ class PennyConfirm extends PennyBase {
     this.put(`<div class="wrap"><div class="badge" style="--c:${color}"><ha-icon icon="${esc(c.icon || "mdi:check")}"></ha-icon></div>
       <div class="t serif">${esc(c.title || "Done")}</div>${c.subtitle ? `<div class="s muted">${esc(c.subtitle)}</div>` : ""}</div>`,
       `
-      .wrap { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px 0 12px; }
+      .wrap { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 48px 12px 28px; }
       .badge { width: 200px; height: 200px; border-radius: 50%; background: color-mix(in srgb, var(--c) 14%, white); color: var(--c); display: flex; align-items: center; justify-content: center; }
       .badge ha-icon { --mdc-icon-size: 112px; }
       .t { font-size: 64px; margin-top: 32px; line-height: 1.1; }
@@ -352,7 +369,7 @@ class PennyConfirm extends PennyBase {
 class PennyAnswer extends PennyBase {
   render() {
     const c = this._config;
-    this.put(`<div class="stack">${c.question ? `<div class="q muted">“${esc(c.question)}”</div>` : ""}
+    this.put(`<div class="stack pad">${c.question ? `<div class="q muted">“${esc(c.question)}”</div>` : ""}
       <div class="a serif">${esc(c.answer || "")}</div></div>`,
       `
       .q { font-size: 30px; }
