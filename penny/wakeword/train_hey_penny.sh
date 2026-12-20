@@ -46,7 +46,7 @@ gen "hey penny" 3000 pos_a
 gen "hey, penny!" 1000 pos_b
 gen "hey penny." 1000 pos_c
 mkdir -p positives
-for d in pos_a pos_b pos_c; do for f in $d/*.wav; do cp -n "$f" "positives/${d}_$(basename "$f")"; done; done
+for d in pos_a pos_b pos_c; do for f in $d/*.wav; do t="positives/${d}_$(basename "$f")"; [ -e "$t" ] || cp "$f" "$t"; done; done
 echo "positives: $(ls positives | wc -l)"
 
 say "3/7 sound-alike negatives (so 'Hey Jenny' or 'every penny' don't wake her)"
@@ -56,7 +56,7 @@ for t in "penny" "hey jenny" "hey benny" "hey kenny" "hey honey" "hey pen" "hey 
          "happy" "hey penne" "hey jarvis" "every penny" "a penny for your thoughts" "hey there" \
          "hey peggy" "hey betty" "hey eddie" "pretty penny" "hey" "spinning"; do
   i=$((i+1)); gen "$t" 150 "adv_$i"
-  for f in adv_$i/*.wav; do cp -n "$f" "adversarial/adv${i}_$(basename "$f")"; done
+  for f in adv_$i/*.wav; do t="adversarial/adv${i}_$(basename "$f")"; [ -e "$t" ] || cp "$f" "$t"; done
 done
 echo "adversarial: $(ls adversarial | wc -l)"
 
