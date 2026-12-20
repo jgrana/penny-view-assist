@@ -37,17 +37,25 @@ export PYTHONPATH="$WORK/piper-sample-generator:${PYTHONPATH:-}"
 GEN="python3 -m piper_sample_generator --model piper-sample-generator/models/en_US-libritts_r-medium.pt --batch-size 100 --max-speakers 800"
 
 say "2/7 wake word samples"
-gen() { # text count dir
-  if [ ! -d "$3" ] || [ "$(ls "$3" | wc -l)" -lt "$2" ]; then
-    rm -rf "$3"; $GEN "$1" --max-samples "$2" --output-dir "$3"
+gen() { # text count dir [extra generator args...]
+  local text="$1" count="$2" dir="$3"; shift 3
+  if [ ! -d "$dir" ] || [ "$(ls "$dir" | wc -l)" -lt "$count" ]; then
+    rm -rf "$dir"; $GEN "$text" --max-samples "$count" --output-dir "$dir" "$@"
   fi
 }
+# People say the wake word fast and run it together ("heypenny"), so half the
+# samples use quicker speaking rates and casual spellings.
+FAST="--length-scales 0.6 0.7 0.8 0.9 --noise-scales 0.667 0.8 1.0 1.2 --noise-scale-ws 0.6 0.8 1.0"
 gen "hey penny" 6000 pos_a
 gen "hey, penny!" 2000 pos_b
 gen "hey penny." 2000 pos_c
 gen "hey penny?" 1000 pos_d
+gen "hey penny" 4000 pos_e $FAST
+gen "heypenny" 2000 pos_f $FAST
+gen "hay penny" 1500 pos_g $FAST
+gen "hey pennie" 1500 pos_h $FAST
 mkdir -p positives
-for d in pos_a pos_b pos_c pos_d; do for f in $d/*.wav; do t="positives/${d}_$(basename "$f")"; [ -e "$t" ] || cp "$f" "$t"; done; done
+for d in pos_a pos_b pos_c pos_d pos_e pos_f pos_g pos_h; do for f in $d/*.wav; do t="positives/${d}_$(basename "$f")"; [ -e "$t" ] || cp "$f" "$t"; done; done
 echo "positives: $(ls positives | wc -l)"
 
 say "3/7 sound-alike negatives (so 'Hey Jenny' or 'every penny' don't wake her)"
@@ -133,6 +141,9 @@ def build(src, out_root, train_rep):
         RaggedMmap.from_generator(out_dir=os.path.join(d, "wakeword_mmap"),
             sample_generator=spec.spectrogram_generator(split=name, repeat=rep), batch_size=100, verbose=True)
 build("positives", "features_positive", 3)
+# Real family recordings (optional): put 16 kHz mono WAVs of "Hey Penny" in real_positives/
+if os.path.isdir("real_positives") and len(os.listdir("real_positives")) >= 10:
+    build("real_positives", "features_real", 20)
 build("adversarial", "features_adversarial", 1)
 PY
 
@@ -147,13 +158,14 @@ done
 
 say "7/7 train ($STEPS + $((STEPS / 3)) steps) and convert to a streaming model"
 python3 - <<PY
-import yaml
+import os, yaml
 neg = lambda d, w, trunc="random": {"features_dir": d, "sampling_weight": w, "penalty_weight": 1.0, "truth": False, "truncation_strategy": trunc, "type": "mmap"}
 config = {
   "window_step_ms": 10, "train_dir": "trained_models/hey_penny",
   "features": [
     {"features_dir": "features_positive", "sampling_weight": 2.0, "penalty_weight": 1.0, "truth": True, "truncation_strategy": "truncate_start", "type": "mmap"},
     neg("features_adversarial", 4.0, "truncate_start"),
+    *([{"features_dir": "features_real", "sampling_weight": 3.0, "penalty_weight": 1.5, "truth": True, "truncation_strategy": "truncate_start", "type": "mmap"}] if os.path.isdir("features_real") else []),
     neg("negative_datasets/speech", 10.0), neg("negative_datasets/dinner_party", 10.0),
     neg("negative_datasets/no_speech", 5.0), neg("negative_datasets/dinner_party_eval", 0.0, "split"),
   ],
