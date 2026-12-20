@@ -105,7 +105,7 @@ def main() -> None:
     )
     js = ROOT / "custom_components/view_assist/js_modules/penny_cards.js"
     patch(js, "/* whale:svg */", "/* /whale:svg */",
-          "\nconst PENNY_WHALE_SVG = (cls = \"\") => `" + svg("pw${++pennyWhaleN}", "${cls}") + "`;\n")
+          "\nconst PENNY_WHALE_SVG = (cls = \"\") => { const n = ++pennyWhaleN; return `" + svg("pw${n}", "${cls}") + "`; };\n")
     patch(js, "/* whale:css */", "/* /whale:css */", "\nconst PENNY_WHALE_CSS = `\n" + CSS + "\n`;\n")
     ov = ROOT / "custom_components/view_assist/penny/custom_overlays"
     moods = {"listening": "is-listening", "processing": "is-thinking", "responding": "is-speaking"}
