@@ -28,8 +28,10 @@ if [ ! -f .installed ]; then
     https://github.com/rhasspy/piper-sample-generator/releases/download/v2.0.0/en_US-libritts_r-medium.pt
   touch .installed
 fi
-# Colab ships torch; a Mac venv does not
-python3 -c "import torch, torchaudio" 2>/dev/null || pip -q install torch torchaudio
+# The sample generator needs torch.jit.script and torchaudio's old I/O, both gone in newer
+# releases, so pin torch 2.8 (Colab ships a newer torch; a Mac venv ships none).
+python3 -c "import torch, torchaudio, sys; sys.exit(0 if torch.__version__.startswith('2.8') else 1)" 2>/dev/null \
+  || pip -q install 'torch==2.8.*' 'torchaudio==2.8.*'
 # piper_train (the generator's model code) lives in the repo, not in the installed package
 export PYTHONPATH="$WORK/piper-sample-generator:${PYTHONPATH:-}"
 GEN="python3 -m piper_sample_generator --model piper-sample-generator/models/en_US-libritts_r-medium.pt --batch-size 100 --max-speakers 800"
