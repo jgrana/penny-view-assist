@@ -23,7 +23,7 @@ if [ ! -f .installed ]; then
   pip -q install -e ./microWakeWord 'datasets<4' soundfile
   [ -d piper-sample-generator ] || git clone -q https://github.com/rhasspy/piper-sample-generator
   pip -q install --no-deps ./piper-sample-generator
-  pip -q install piper-tts==1.3.0 webrtcvad
+  pip -q install piper-tts==1.3.0 webrtcvad 'setuptools<81'  # webrtcvad imports pkg_resources
   curl -sfL -o piper-sample-generator/models/en_US-libritts_r-medium.pt \
     https://github.com/rhasspy/piper-sample-generator/releases/download/v2.0.0/en_US-libritts_r-medium.pt
   touch .installed
@@ -80,10 +80,18 @@ def convert(src_glob, out):
     for row in tqdm(d):
         name = Path(row["audio"]["path"]).stem + ".wav"
         scipy.io.wavfile.write(os.path.join(out, name), 16000, (row["audio"]["array"] * 32767).astype(np.int16))
-if not os.path.exists("audioset/audio"):
+# AudioSet now ships as parquet shards (~700 MB each); one shard is plenty of background noise.
+if not (os.path.exists("audioset_16k") and os.listdir("audioset_16k")):
     os.makedirs("audioset", exist_ok=True)
-    os.system("curl -sfL -o audioset/bal_train09.tar https://huggingface.co/datasets/agkphysics/AudioSet/resolve/main/data/bal_train09.tar && cd audioset && tar -xf bal_train09.tar")
-convert("audioset/audio/**/*.flac", "audioset_16k")
+    shard = "audioset/bal_train_09.parquet"
+    if not os.path.exists(shard):
+        os.system(f"curl -sfL -o {shard} https://huggingface.co/datasets/agkphysics/AudioSet/resolve/main/data/bal_train/09.parquet")
+    d = datasets.Dataset.from_parquet(shard)
+    col = "audio" if "audio" in d.column_names else next(c for c in d.column_names if "audio" in c or "flac" in c)
+    d = d.cast_column(col, datasets.Audio(sampling_rate=16000))
+    os.makedirs("audioset_16k", exist_ok=True)
+    for i, row in enumerate(tqdm(d)):
+        scipy.io.wavfile.write(f"audioset_16k/as_{i}.wav", 16000, (row[col]["array"] * 32767).astype(np.int16))
 if not os.path.exists("fma/fma_small"):
     os.makedirs("fma", exist_ok=True)
     os.system("curl -sfL -o fma/fma_xs.zip https://huggingface.co/datasets/mchl914/fma_xsmall/resolve/main/fma_xs.zip && cd fma && unzip -q fma_xs.zip")
