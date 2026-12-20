@@ -23,7 +23,7 @@
 #penny_corner .penny-avatar { position: relative; width: 84px; height: 84px; flex: none; }
 #penny_corner .penny-avatar .whale { width: 84px; height: 84px; display: block; animation: penny-bob 2.6s ease-in-out infinite; }
 #penny_corner .penny-badge {
-    position: absolute; right: -6px; bottom: -4px;
+    position: absolute; right: -16px; bottom: -6px;
     width: 38px; height: 38px; border-radius: 50%;
     background: #3B82F6; border: 3px solid #fff;
     display: flex; align-items: center; justify-content: center; gap: 3px;
