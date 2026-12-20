@@ -28,6 +28,8 @@ if [ ! -f .installed ]; then
     https://github.com/rhasspy/piper-sample-generator/releases/download/v2.0.0/en_US-libritts_r-medium.pt
   touch .installed
 fi
+# Colab ships torch; a Mac venv does not
+python3 -c "import torch, torchaudio" 2>/dev/null || pip -q install torch torchaudio
 GEN="python3 -m piper_sample_generator --model piper-sample-generator/models/en_US-libritts_r-medium.pt --batch-size 100 --max-speakers 800"
 
 say "2/7 wake word samples"
