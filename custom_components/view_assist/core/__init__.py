@@ -66,6 +66,11 @@ class CoreManager:
                 self.config, [Platform.UPDATE]
             )
 
+        # Penny: "busy" calendars (calendar.py)
+        await self.hass.config_entries.async_forward_entry_setups(
+            self.config, [Platform.CALENDAR]
+        )
+
         # Reload any running device config entries to pick up core changes
         if entries := get_integration_entries(self.hass):
             for entry in entries:
@@ -94,6 +99,8 @@ class CoreManager:
         if config.runtime_data.integration.enable_updates:
             _LOGGER.debug("Unloading update notifications")
             await hass.config_entries.async_unload_platforms(config, [Platform.UPDATE])
+
+        await hass.config_entries.async_unload_platforms(config, [Platform.CALENDAR])
 
         unloader_tasks = set()
         for module in LOAD_MODULES:
