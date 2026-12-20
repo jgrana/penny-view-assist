@@ -11,7 +11,7 @@
 # Every step is skipped when its output already exists, so a rerun resumes.
 # Training data mixes datasets with non-commercial licenses: personal use only.
 set -euo pipefail
-STEPS="${STEPS:-15000}"
+STEPS="${STEPS:-30000}"
 WORK="${WORK:-/content/penny_ww}"
 mkdir -p "$WORK" && cd "$WORK"
 say() { echo; echo "===== [penny] $* ($(date +%H:%M:%S))"; }
@@ -42,11 +42,12 @@ gen() { # text count dir
     rm -rf "$3"; $GEN "$1" --max-samples "$2" --output-dir "$3"
   fi
 }
-gen "hey penny" 3000 pos_a
-gen "hey, penny!" 1000 pos_b
-gen "hey penny." 1000 pos_c
+gen "hey penny" 6000 pos_a
+gen "hey, penny!" 2000 pos_b
+gen "hey penny." 2000 pos_c
+gen "hey penny?" 1000 pos_d
 mkdir -p positives
-for d in pos_a pos_b pos_c; do for f in $d/*.wav; do t="positives/${d}_$(basename "$f")"; [ -e "$t" ] || cp "$f" "$t"; done; done
+for d in pos_a pos_b pos_c pos_d; do for f in $d/*.wav; do t="positives/${d}_$(basename "$f")"; [ -e "$t" ] || cp "$f" "$t"; done; done
 echo "positives: $(ls positives | wc -l)"
 
 say "3/7 sound-alike negatives (so 'Hey Jenny' or 'every penny' don't wake her)"
@@ -131,7 +132,7 @@ def build(src, out_root, train_rep):
         spec = SpectrogramGeneration(clips=clips, augmenter=augmenter, slide_frames=slide, step_ms=10)
         RaggedMmap.from_generator(out_dir=os.path.join(d, "wakeword_mmap"),
             sample_generator=spec.spectrogram_generator(split=name, repeat=rep), batch_size=100, verbose=True)
-build("positives", "features_positive", 2)
+build("positives", "features_positive", 3)
 build("adversarial", "features_adversarial", 1)
 PY
 
@@ -144,7 +145,7 @@ for f in dinner_party dinner_party_eval no_speech speech; do
   fi
 done
 
-say "7/7 train ($STEPS steps) and convert to a streaming model"
+say "7/7 train ($STEPS + $((STEPS / 3)) steps) and convert to a streaming model"
 python3 - <<PY
 import yaml
 neg = lambda d, w, trunc="random": {"features_dir": d, "sampling_weight": w, "penalty_weight": 1.0, "truth": False, "truncation_strategy": trunc, "type": "mmap"}
@@ -156,9 +157,11 @@ config = {
     neg("negative_datasets/speech", 10.0), neg("negative_datasets/dinner_party", 10.0),
     neg("negative_datasets/no_speech", 5.0), neg("negative_datasets/dinner_party_eval", 0.0, "split"),
   ],
-  "training_steps": [$STEPS], "positive_class_weight": [1], "negative_class_weight": [20],
-  "learning_rates": [0.001], "batch_size": 128,
-  "time_mask_max_size": [0], "time_mask_count": [0], "freq_mask_max_size": [0], "freq_mask_count": [0],
+  # two stages: learn fast, then settle with a lower learning rate; SpecAugment masks help
+  # the model cope with real rooms and microphones
+  "training_steps": [$STEPS, $((STEPS / 3))], "positive_class_weight": [1, 1], "negative_class_weight": [20, 20],
+  "learning_rates": [0.001, 0.0001], "batch_size": 128,
+  "time_mask_max_size": [5, 5], "time_mask_count": [2, 2], "freq_mask_max_size": [5, 5], "freq_mask_count": [2, 2],
   "eval_step_interval": 500, "clip_duration_ms": 1500,
   "target_minimization": 0.9, "minimization_metric": None, "maximization_metric": "average_viable_recall",
 }
