@@ -12,13 +12,13 @@
  *   custom:penny-answer    question: "...", answer: "..."
  */
 
-const PENNY_VERSION = "0.2.0";
+const PENNY_VERSION = "0.2.1";
 
 const BASE_CSS = `
   :host { display: block; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1C1B18; }
   .label { font-size: 22px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #9A958C; }
   .serif { font-family: Fraunces, Georgia, "DejaVu Serif", serif; }
-  .card { background: #FFFFFF; border-radius: 28px; padding: 28px 32px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .card { background: #FFFFFF; border-radius: 28px; padding: 28px 32px; box-shadow: 0 1px 2px rgba(0,0,0,.04); overflow: hidden; }
   .muted { color: #77736B; }
   .blue { color: #3B82F6; }
   ha-icon { display: inline-flex; }
@@ -369,7 +369,7 @@ class PennyConfirm extends PennyBase {
 class PennyAnswer extends PennyBase {
   render() {
     const c = this._config;
-    this.put(`<div class="stack pad">${c.question ? `<div class="q muted">“${esc(c.question)}”</div>` : ""}
+    this.put(`<div class="stack pad"><div class="label">Penny</div>${c.question ? `<div class="q muted">“${esc(c.question)}”</div>` : ""}
       <div class="a serif">${esc(c.answer || "")}</div></div>`,
       `
       .q { font-size: 30px; }

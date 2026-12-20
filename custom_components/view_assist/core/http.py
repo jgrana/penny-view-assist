@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+import shutil
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
@@ -55,3 +56,21 @@ class HTTPManager:
             Path(va_dir, sub_dir).mkdir(exist_ok=True)
 
         await self._async_register_path(f"/{URL_BASE}", va_dir)
+
+        # Penny: install our custom overlays (corner pill) shipped with this fork
+        await self.hass.async_add_executor_job(self._sync_penny_overlays, va_dir)
+
+    @staticmethod
+    def _sync_penny_overlays(va_dir: str) -> None:
+        """Copy penny/custom_overlays/* into config/view_assist/custom_overlays/."""
+        src = Path(__file__).parent.parent / "penny" / "custom_overlays"
+        if not src.is_dir():
+            return
+        dst = Path(va_dir, "custom_overlays")
+        dst.mkdir(exist_ok=True)
+        for f in src.iterdir():
+            if f.is_file():
+                target = dst / f.name
+                if not target.exists() or target.read_bytes() != f.read_bytes():
+                    shutil.copyfile(f, target)
+                    _LOGGER.info("Penny: installed overlay file %s", target)
