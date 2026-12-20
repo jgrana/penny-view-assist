@@ -32,3 +32,17 @@ show up in Media > My media and play on any speaker as `media-source://media_sou
 `white_noise.mp3` is one hour of soft white noise (low-passed at 9 kHz, mono, 40 kbps), made with:
 `ffmpeg -f lavfi -i "anoisesrc=color=white:amplitude=0.35:sample_rate=22050:duration=3600" -af "lowpass=f=9000,afade=t=in:d=3" -ac 1 -c:a libmp3lame -b:a 40k white_noise.mp3`.
 Home Assistant restarts it when it ends (see penny-ai `ha/nursery_white_noise.yaml`).
+
+## Cameras on the wall (2026.7.0-penny.11)
+
+The wall's browser has no WebRTC, and Nest cameras only stream over WebRTC. The go2rtc app
+(AlexxIT, slug `a889bffc_go2rtc`) relays them as MSE video: its config (`/config/go2rtc.yaml`,
+copy in penny-ai `ha/go2rtc.yaml`) has `hass://supervisor?entity_id=camera.x` streams and only
+listens on 127.0.0.1, so only the Pi (the wall) can watch.
+
+go2rtc asks Home Assistant for the WebRTC answer with the old `camera/web_rtc_offer` websocket
+command, which Home Assistant removed. `penny/camera_relay.py` registers it again on top of the
+current camera API (`async_handle_async_webrtc_offer`).
+
+`custom:penny-camera` (config `stream`, `name`) shows the stream in a popup via an iframe of
+go2rtc's `stream.html?mode=mse`.
