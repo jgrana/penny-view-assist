@@ -86,12 +86,22 @@ if not (os.path.exists("audioset_16k") and os.listdir("audioset_16k")):
     shard = "audioset/bal_train_09.parquet"
     if not os.path.exists(shard):
         os.system(f"curl -sfL -o {shard} https://huggingface.co/datasets/agkphysics/AudioSet/resolve/main/data/bal_train/09.parquet")
-    d = datasets.Dataset.from_parquet(shard)
-    col = "audio" if "audio" in d.column_names else next(c for c in d.column_names if "audio" in c or "flac" in c)
-    d = d.cast_column(col, datasets.Audio(sampling_rate=16000))
+    # Decode directly: the shard's metadata needs datasets>=4, which microWakeWord can't use.
+    import io, math, pyarrow.parquet as pq, soundfile as sf
+    from scipy.signal import resample_poly
+    t = pq.read_table(shard)
+    col = "audio" if "audio" in t.column_names else next(c for c in t.column_names if "audio" in c or "flac" in c)
     os.makedirs("audioset_16k", exist_ok=True)
-    for i, row in enumerate(tqdm(d)):
-        scipy.io.wavfile.write(f"audioset_16k/as_{i}.wav", 16000, (row[col]["array"] * 32767).astype(np.int16))
+    for i, a in enumerate(tqdm(t.column(col).to_pylist())):
+        try:
+            data, sr = sf.read(io.BytesIO(a["bytes"]), dtype="float32", always_2d=True)
+        except Exception:
+            continue
+        data = data.mean(axis=1)
+        if sr != 16000:
+            g = math.gcd(int(sr), 16000)
+            data = resample_poly(data, 16000 // g, int(sr) // g)
+        scipy.io.wavfile.write(f"audioset_16k/as_{i}.wav", 16000, (np.clip(data, -1, 1) * 32767).astype(np.int16))
 if not os.path.exists("fma/fma_small"):
     os.makedirs("fma", exist_ok=True)
     os.system("curl -sfL -o fma/fma_xs.zip https://huggingface.co/datasets/mchl914/fma_xsmall/resolve/main/fma_xs.zip && cd fma && unzip -q fma_xs.zip")
