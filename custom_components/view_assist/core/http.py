@@ -59,6 +59,24 @@ class HTTPManager:
 
         # Penny: install our custom overlays (corner pill) shipped with this fork
         await self.hass.async_add_executor_job(self._sync_penny_overlays, va_dir)
+        # Penny: install the "Hey Penny" wake word for the Assist Satellite app
+        await self.hass.async_add_executor_job(self._sync_penny_wakewords)
+
+    @staticmethod
+    def _sync_penny_wakewords() -> None:
+        """Copy penny/wakewords/* into the Assist Satellite app's custom wake word folder."""
+        src = Path(__file__).parent.parent / "penny" / "wakewords"
+        app_dir = Path("/share/assist_satellite")
+        if not src.is_dir() or not app_dir.is_dir():
+            return
+        dst = app_dir / "wakewords" / "custom" / "microwakeword"
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in src.iterdir():
+            if f.suffix in (".tflite", ".json"):
+                target = dst / f.name
+                if not target.exists() or target.read_bytes() != f.read_bytes():
+                    shutil.copyfile(f, target)
+                    _LOGGER.info("Penny: installed wake word file %s", target)
 
     @staticmethod
     def _sync_penny_overlays(va_dir: str) -> None:

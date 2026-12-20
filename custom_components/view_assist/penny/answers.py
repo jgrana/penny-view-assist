@@ -6,17 +6,21 @@ Assist's voice satellites is mid-conversation, we call the `script.penny_popup`
 script (defined in the Penny repo, ha/penny_screen.yaml) with a penny-answer card.
 
 Replies from Home Assistant's own sentence handling are skipped: those already
-have their own cards (weather, agenda, lists, timers).
+have their own cards (weather, agenda, lists, timers). With "prefer local handling"
+the chat log still credits those replies to the pipeline's agent (Claude), so we also
+skip any reply that arrives right after one of our automations opened a popup.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.const import CONF_TYPE
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from ..typed import VAConfigEntry, VAType
@@ -26,6 +30,7 @@ _LOGGER = logging.getLogger(__name__)
 POPUP_SCRIPT = "script.penny_popup"
 LOCAL_AGENTS = ("conversation.home_assistant", "homeassistant")
 BUSY_STATES = ("listening", "processing", "responding")
+RECENT_POPUP = timedelta(seconds=12)
 
 
 def _satellites(hass: HomeAssistant) -> list[str]:
@@ -61,6 +66,18 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
         return
 
     questions: dict[str, str] = {}
+    ours = {"at": None}  # when this module last opened a popup
+
+    def _other_popup_just_opened() -> bool:
+        st = hass.states.get(POPUP_SCRIPT)
+        last = st and st.attributes.get("last_triggered")
+        if not last:
+            return False
+        last = dt_util.as_utc(last) if hasattr(last, "tzinfo") else dt_util.parse_datetime(str(last))
+        if not last or dt_util.utcnow() - last > RECENT_POPUP:
+            return False
+        # Our own previous answer card doesn't count
+        return not (ours["at"] and abs((last - ours["at"]).total_seconds()) < 2)
 
     @callback
     def _on_chat_log(conversation_id: str, event_type: Any, data: dict[str, Any]) -> None:
@@ -90,6 +107,10 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
         ):
             return
 
+        if _other_popup_just_opened():
+            _LOGGER.debug("Penny answers: an automation already showed a card; skipping")
+            return
+
         answer = _clean(str(text))
         short = len(answer) <= 70
         seconds = min(45, max(8, 6 + len(answer) // 18))
@@ -97,6 +118,7 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
         if question := questions.get(conversation_id):
             card["question"] = question
         _LOGGER.debug("Penny answers: showing %s chars for %s", len(answer), agent_id)
+        ours["at"] = dt_util.utcnow()
         hass.async_create_task(
             hass.services.async_call(
                 "script",
