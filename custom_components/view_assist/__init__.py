@@ -12,6 +12,7 @@ from .core import CoreManager
 from .data import set_runtime_data_for_config
 from .devices import DeviceManager
 from .helpers import get_integration_entries, get_master_config_entry, is_first_instance
+from .penny import answers as penny_answers
 from .migration import async_migrate_view_assist_config_entry
 from .typed import VAConfigEntry, VAType
 
@@ -61,6 +62,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
     if is_master_entry:
         # Load asset manager
         await CoreManager(hass, entry).async_start()
+        # Penny: show Claude's spoken answers on the wall screen
+        penny_answers.async_setup(hass, entry)
     else:
         # Load device manager
         await DeviceManager(hass, entry).async_setup()

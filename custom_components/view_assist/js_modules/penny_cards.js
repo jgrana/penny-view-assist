@@ -12,7 +12,12 @@
  *   custom:penny-answer    question: "...", answer: "..."
  */
 
-const PENNY_VERSION = "0.2.1";
+const PENNY_VERSION = "0.3.0";
+
+/* Penny the whale. Original mascot; animations come later. */
+const PENNY_WHALE = `<svg class="whale" aria-label="Penny" xmlns="http://www.w3.org/2000/svg" viewBox="-2 0 126 126"> <defs> <radialGradient id="pwBody" cx="40%" cy="35%" r="70%"> <stop offset="0" stop-color="#7DB0FF"/> <stop offset="1" stop-color="#3B82F6"/> </radialGradient> <clipPath id="pwClip"><ellipse cx="56" cy="68" rx="44" ry="38"/></clipPath> </defs> <g fill="#93C5FD"> <path d="M46 26 C43 20 44 14 47 10 C50 14 51 20 48 26 Z"/> <path d="M38 30 C33 27 30 22 30 18 C35 19 39 23 40 28 Z"/> <path d="M56 30 C58 25 62 21 66 20 C66 24 63 28 58 31 Z"/> </g> <path d="M90 56 C98 52 103 46 104 38 C106 33 104 29 100 27 C106 26 111 29 112 34 C115 29 120 28 121 32 C118 38 112 42 106 44 C104 54 100 62 94 68 Z" fill="#3B82F6"/> <ellipse cx="56" cy="68" rx="44" ry="38" fill="url(#pwBody)"/> <g clip-path="url(#pwClip)"> <ellipse cx="54" cy="98" rx="40" ry="22" fill="#E3EEFF"/> </g> <path d="M17 74 C10 76 6 82 7 86 C13 86 18 83 21 78 Z" fill="#3B82F6"/> <ellipse cx="34" cy="74" rx="6" ry="3.6" fill="#FFB8C8" opacity=".9"/> <ellipse cx="76" cy="74" rx="6" ry="3.6" fill="#FFB8C8" opacity=".9"/> <circle cx="42" cy="64" r="5" fill="#1C1B18"/> <circle cx="68" cy="64" r="5" fill="#1C1B18"/> <circle cx="43.8" cy="62.2" r="1.7" fill="#fff"/> <circle cx="69.8" cy="62.2" r="1.7" fill="#fff"/> <path d="M50 72 Q55 77.5 60 72" fill="none" stroke="#1C1B18" stroke-width="2.6" stroke-linecap="round"/> <ellipse cx="38" cy="44" rx="9" ry="5" fill="#fff" opacity=".35" transform="rotate(-25 38 44)"/> </svg>`;
+window.PENNY_WHALE = PENNY_WHALE;
+const head = (label) => `<div class="head">${PENNY_WHALE}<div class="label">${label}</div></div>`;
 
 const BASE_CSS = `
   :host { display: block; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1C1B18; }
@@ -24,6 +29,8 @@ const BASE_CSS = `
   ha-icon { display: inline-flex; }
   .stack > * + * { margin-top: 24px; }
   .pad { padding: 20px 12px 12px; }
+  .head { display: flex; align-items: center; gap: 14px; }
+  .head .whale { width: 64px; height: 64px; flex: none; margin: -8px 0 -8px -6px; }
 `;
 
 const WEATHER = {
@@ -138,7 +145,7 @@ class PennyWeather extends PennyBase {
     this.put(`
       <div class="stack pad">
         <div class="now">
-          <div class="label">${esc(this._config.title || "Weather right now")}</div>
+          ${head(esc(this._config.title || "Weather right now"))}
           <div class="hero">
             <div class="temp serif blue">${Math.round(a.temperature)}<span class="deg">°</span></div>
             <div class="side">
@@ -231,7 +238,7 @@ class PennyAgenda extends PennyBase {
       return `<div class="ev" style="--c:${c}"><div class="when"><div class="t">${esc(when)}</div><div class="u muted">${esc(until)}</div></div>
         <div class="what"><div class="cal" style="color:${c}">${esc(calName)}</div><div class="title">${esc(ev.summary)}</div>${ev.location ? `<div class="loc muted">${esc(ev.location)}</div>` : ""}${chip}</div></div>`;
     }).join("");
-    this.put(`<div class="stack pad"><div><div class="label">${title}</div><div class="h serif">${esc(dateStr)}</div></div>
+    this.put(`<div class="stack pad"><div>${head(title)}<div class="h serif">${esc(dateStr)}</div></div>
       <div class="card list">${body}</div></div>`,
       `
       .h { font-size: 64px; margin-top: 6px; line-height: 1.05; }
@@ -286,7 +293,7 @@ class PennyList extends PennyBase {
         + done.map((i) => `<div class="it done"><span class="box on"><ha-icon icon="mdi:check"></ha-icon></span><span>${esc(i.summary)}</span></div>`).join("");
       this._count = open.length;
     }
-    this.put(`<div class="stack pad"><div><div class="label">${this._count != null ? `${this._count} ${this._count === 1 ? "item" : "items"}` : "List"}</div><div class="h serif">${esc(name)}</div></div>
+    this.put(`<div class="stack pad"><div>${head(this._count != null ? `${this._count} ${this._count === 1 ? "item" : "items"}` : "List")}<div class="h serif">${esc(name)}</div></div>
       <div class="card list">${body}</div></div>`,
       `
       .h { font-size: 64px; margin-top: 6px; }
@@ -320,8 +327,11 @@ class PennyTimer extends PennyBase {
     const list = this.timers();
     const now = Date.now();
     const items = list.map((t) => {
-      const total = (t.duration ? t.duration : (new Date(t.expires_at || t.expiry || 0) - new Date(t.created_at || now)) / 1000) || 1;
-      const exp = new Date(t.expires_at || t.expiry || now).getTime();
+      // View Assist timer output: expires / original_expiry / created_at are ISO datetimes
+      const ts = (v) => (v ? new Date(v).getTime() : NaN);
+      const exp = ts(t.expires) || ts(t.expires_at) || now;
+      const created = ts(t.created_at) || now;
+      const total = Math.max(1, ((ts(t.original_expiry) || exp) - created) / 1000);
       const left = Math.max(0, Math.round((exp - now) / 1000));
       const frac = Math.max(0, Math.min(1, left / total));
       const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, "0");
@@ -330,9 +340,9 @@ class PennyTimer extends PennyBase {
       const r = 150, c = 2 * Math.PI * r;
       return `<div class="timer">
         <svg viewBox="0 0 360 360"><circle cx="180" cy="180" r="${r}" class="track"/><circle cx="180" cy="180" r="${r}" class="prog" style="stroke-dasharray:${c};stroke-dashoffset:${c * (1 - frac)}"/></svg>
-        <div class="center"><div class="left serif">${text}</div><div class="nm muted">${esc(t.name || t.friendly_name || "Timer")}</div></div></div>`;
+        <div class="center"><div class="left serif">${text}</div><div class="nm muted">${esc(t.name ? `${t.name} timer` : (t.extra_info && t.extra_info.sentence ? `${t.extra_info.sentence} timer` : "Timer"))}</div></div></div>`;
     }).join("");
-    this.put(`<div class="stack pad"><div class="label">${list.length > 1 ? `${list.length} timers` : "Timer"}</div>
+    this.put(`<div class="stack pad">${head(list.length > 1 ? `${list.length} timers` : "Timer")}
       ${items ? `<div class="grid">${items}</div>` : `<div class="card empty muted">No timers running.</div>`}</div>`,
       `
       .grid { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; }
@@ -353,12 +363,14 @@ class PennyConfirm extends PennyBase {
   render() {
     const c = this._config;
     const color = c.color || "#3B82F6";
-    this.put(`<div class="wrap"><div class="badge" style="--c:${color}"><ha-icon icon="${esc(c.icon || "mdi:check")}"></ha-icon></div>
+    this.put(`<div class="wrap"><div class="badge" style="--c:${color}"><ha-icon icon="${esc(c.icon || "mdi:check")}"></ha-icon>${PENNY_WHALE}</div>
       <div class="t serif">${esc(c.title || "Done")}</div>${c.subtitle ? `<div class="s muted">${esc(c.subtitle)}</div>` : ""}</div>`,
       `
       .wrap { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 48px 12px 28px; }
       .badge { width: 200px; height: 200px; border-radius: 50%; background: color-mix(in srgb, var(--c) 14%, white); color: var(--c); display: flex; align-items: center; justify-content: center; }
+      .badge { position: relative; }
       .badge ha-icon { --mdc-icon-size: 112px; }
+      .badge .whale { position: absolute; width: 104px; height: 104px; right: -46px; bottom: -18px; }
       .t { font-size: 64px; margin-top: 32px; line-height: 1.1; }
       .s { font-size: 30px; margin-top: 12px; }
       `);
@@ -369,11 +381,14 @@ class PennyConfirm extends PennyBase {
 class PennyAnswer extends PennyBase {
   render() {
     const c = this._config;
-    this.put(`<div class="stack pad"><div class="label">Penny</div>${c.question ? `<div class="q muted">“${esc(c.question)}”</div>` : ""}
-      <div class="a serif">${esc(c.answer || "")}</div></div>`,
+    // Claude replies can carry light markdown; keep the words, drop the symbols.
+    const answer = String(c.answer || "").replace(/\*\*|__|`|^#+\s*/gm, "").replace(/^\s*[-*]\s+/gm, "• ").trim();
+    const size = answer.length > 320 ? 34 : answer.length > 180 ? 40 : answer.length > 90 ? 46 : 54;
+    this.put(`<div class="stack pad">${head("Penny")}${c.question ? `<div class="q muted">“${esc(c.question)}”</div>` : ""}
+      <div class="a serif" style="font-size:${size}px">${esc(answer).replace(/\n+/g, "<br>")}</div></div>`,
       `
       .q { font-size: 30px; }
-      .a { font-size: 52px; line-height: 1.25; }
+      .a { line-height: 1.3; max-height: 1300px; overflow: hidden; }
       `);
   }
 }
