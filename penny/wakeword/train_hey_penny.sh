@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
-# Train a microWakeWord model for "Hey Penny" on Google Colab (GPU runtime).
+# Train a microWakeWord model for "Hey Penny" (Google Colab GPU runtime, or a Mac).
 # Adapted from microWakeWord's basic_training_notebook.ipynb (OHF-Voice/micro-wake-word),
 # updated for the repackaged piper-sample-generator 3.x.
 #
 #   In a Colab cell:
 #     !wget -qO train.sh https://raw.githubusercontent.com/jgrana/penny-view-assist/main/penny/wakeword/train_hey_penny.sh && bash train.sh
+#   On a Mac (Apple silicon): see train_on_mac.sh, which sets WORK and a Python 3.11 venv.
 #
-# Output: /content/penny_ww/out/hey_penny.tflite and hey_penny.json.
+# Output: $WORK/out/hey_penny.tflite and hey_penny.json.
 # Every step is skipped when its output already exists, so a rerun resumes.
 # Training data mixes datasets with non-commercial licenses: personal use only.
 set -euo pipefail
 STEPS="${STEPS:-15000}"
-WORK=/content/penny_ww
+WORK="${WORK:-/content/penny_ww}"
 mkdir -p "$WORK" && cd "$WORK"
 say() { echo; echo "===== [penny] $* ($(date +%H:%M:%S))"; }
 
 say "1/7 install"
 if [ ! -f .installed ]; then
+  if [ "$(uname)" = "Darwin" ]; then
+    # pymicro-features from a fork that builds on macOS (per the microWakeWord notebook)
+    pip -q install 'git+https://github.com/puddly/pymicro-features@puddly/minimum-cpp-version'
+  fi
   pip -q install 'git+https://github.com/whatsnowplaying/audio-metadata@d4ebb238e6a401bb1a5aaaac60c9e2b3cb30929f'
   [ -d microWakeWord ] || git clone -q https://github.com/kahrendt/microWakeWord
   pip -q install -e ./microWakeWord 'datasets<4' soundfile
   [ -d piper-sample-generator ] || git clone -q https://github.com/rhasspy/piper-sample-generator
   pip -q install --no-deps ./piper-sample-generator
   pip -q install piper-tts==1.3.0 webrtcvad
-  wget -q -O piper-sample-generator/models/en_US-libritts_r-medium.pt \
+  curl -sfL -o piper-sample-generator/models/en_US-libritts_r-medium.pt \
     https://github.com/rhasspy/piper-sample-generator/releases/download/v2.0.0/en_US-libritts_r-medium.pt
   touch .installed
 fi
@@ -75,11 +80,11 @@ def convert(src_glob, out):
         scipy.io.wavfile.write(os.path.join(out, name), 16000, (row["audio"]["array"] * 32767).astype(np.int16))
 if not os.path.exists("audioset/audio"):
     os.makedirs("audioset", exist_ok=True)
-    os.system("wget -q -O audioset/bal_train09.tar https://huggingface.co/datasets/agkphysics/AudioSet/resolve/main/data/bal_train09.tar && cd audioset && tar -xf bal_train09.tar")
+    os.system("curl -sfL -o audioset/bal_train09.tar https://huggingface.co/datasets/agkphysics/AudioSet/resolve/main/data/bal_train09.tar && cd audioset && tar -xf bal_train09.tar")
 convert("audioset/audio/**/*.flac", "audioset_16k")
 if not os.path.exists("fma/fma_small"):
     os.makedirs("fma", exist_ok=True)
-    os.system("wget -q -O fma/fma_xs.zip https://huggingface.co/datasets/mchl914/fma_xsmall/resolve/main/fma_xs.zip && cd fma && unzip -q fma_xs.zip")
+    os.system("curl -sfL -o fma/fma_xs.zip https://huggingface.co/datasets/mchl914/fma_xsmall/resolve/main/fma_xs.zip && cd fma && unzip -q fma_xs.zip")
 convert("fma/fma_small/**/*.mp3", "fma_16k")
 print("rirs", len(os.listdir("mit_rirs")), "audioset", len(os.listdir("audioset_16k")), "fma", len(os.listdir("fma_16k")))
 PY
@@ -114,7 +119,7 @@ say "6/7 negative datasets (speech, dinner party, no speech)"
 mkdir -p negative_datasets
 for f in dinner_party dinner_party_eval no_speech speech; do
   if [ ! -d "negative_datasets/$f" ]; then
-    wget -q -O "negative_datasets/$f.zip" "https://huggingface.co/datasets/kahrendt/microwakeword/resolve/main/$f.zip"
+    curl -sfL -o "negative_datasets/$f.zip" "https://huggingface.co/datasets/kahrendt/microwakeword/resolve/main/$f.zip"
     unzip -q "negative_datasets/$f.zip" -d negative_datasets && rm "negative_datasets/$f.zip"
   fi
 done
