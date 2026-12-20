@@ -24,3 +24,11 @@ git merge upstream/main
 
 Then bump `version` in `custom_components/view_assist/manifest.json` (for example
 `2026.7.0-penny.1`) and publish a GitHub release so the Marketplace offers the update.
+
+## Sounds (2026.7.0-penny.10)
+
+`custom_components/view_assist/penny/sounds/` is copied to `/media/penny/` at startup, so the files
+show up in Media > My media and play on any speaker as `media-source://media_source/local/penny/<file>`.
+`white_noise.mp3` is one hour of soft white noise (low-passed at 9 kHz, mono, 40 kbps), made with:
+`ffmpeg -f lavfi -i "anoisesrc=color=white:amplitude=0.35:sample_rate=22050:duration=3600" -af "lowpass=f=9000,afade=t=in:d=3" -ac 1 -c:a libmp3lame -b:a 40k white_noise.mp3`.
+Home Assistant restarts it when it ends (see penny-ai `ha/nursery_white_noise.yaml`).

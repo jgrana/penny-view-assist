@@ -61,6 +61,8 @@ class HTTPManager:
         await self.hass.async_add_executor_job(self._sync_penny_overlays, va_dir)
         # Penny: install the "Hey Penny" wake word for the Assist Satellite app
         await self.hass.async_add_executor_job(self._sync_penny_wakewords)
+        # Penny: install sounds (nursery white noise) into /media/penny
+        await self.hass.async_add_executor_job(self._sync_penny_sounds)
 
     @staticmethod
     def _sync_penny_wakewords() -> None:
@@ -77,6 +79,22 @@ class HTTPManager:
                 if not target.exists() or target.read_bytes() != f.read_bytes():
                     shutil.copyfile(f, target)
                     _LOGGER.info("Penny: installed wake word file %s", target)
+
+    @staticmethod
+    def _sync_penny_sounds() -> None:
+        """Copy penny/sounds/* into /media/penny so Media Sources and speakers can play them."""
+        src = Path(__file__).parent.parent / "penny" / "sounds"
+        media = Path("/media")
+        if not src.is_dir() or not media.is_dir():
+            return
+        dst = media / "penny"
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in src.iterdir():
+            if f.suffix in (".mp3", ".flac", ".wav"):
+                target = dst / f.name
+                if not target.exists() or target.stat().st_size != f.stat().st_size:
+                    shutil.copyfile(f, target)
+                    _LOGGER.info("Penny: installed sound %s", target)
 
     @staticmethod
     def _sync_penny_overlays(va_dir: str) -> None:
