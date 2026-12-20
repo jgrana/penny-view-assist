@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Train a microWakeWord model for "Hey Penny" on Google Colab (GPU runtime).
+# Adapted from microWakeWord's basic_training_notebook.ipynb (OHF-Voice/micro-wake-word),
+# updated for the repackaged piper-sample-generator 3.x.
+#
+#   In a Colab cell:
+#     !wget -qO train.sh https://raw.githubusercontent.com/jgrana/penny-view-assist/main/penny/wakeword/train_hey_penny.sh && bash train.sh
+#
+# Output: /content/penny_ww/out/hey_penny.tflite and hey_penny.json.
+# Every step is skipped when its output already exists, so a rerun resumes.
+# Training data mixes datasets with non-commercial licenses: personal use only.
+set -euo pipefail
+STEPS="${STEPS:-15000}"
+WORK=/content/penny_ww
+mkdir -p "$WORK" && cd "$WORK"
+say() { echo; echo "===== [penny] $* ($(date +%H:%M:%S))"; }
+
+say "1/7 install"
+if [ ! -f .installed ]; then
+  pip -q install 'git+https://github.com/whatsnowplaying/audio-metadata@d4ebb238e6a401bb1a5aaaac60c9e2b3cb30929f'
+  [ -d microWakeWord ] || git clone -q https://github.com/kahrendt/microWakeWord
+  pip -q install -e ./microWakeWord 'datasets<4' soundfile
+  [ -d piper-sample-generator ] || git clone -q https://github.com/rhasspy/piper-sample-generator
+  pip -q install --no-deps ./piper-sample-generator
+  pip -q install piper-tts==1.3.0 webrtcvad
+  wget -q -O piper-sample-generator/models/en_US-libritts_r-medium.pt \
+    https://github.com/rhasspy/piper-sample-generator/releases/download/v2.0.0/en_US-libritts_r-medium.pt
+  touch .installed
+fi
+GEN="python3 -m piper_sample_generator --model piper-sample-generator/models/en_US-libritts_r-medium.pt --batch-size 100 --max-speakers 800"
+
+say "2/7 wake word samples"
+gen() { # text count dir
+  if [ ! -d "$3" ] || [ "$(ls "$3" | wc -l)" -lt "$2" ]; then
+    rm -rf "$3"; $GEN "$1" --max-samples "$2" --output-dir "$3"
+  fi
+}
+gen "hey penny" 3000 pos_a
+gen "hey, penny!" 1000 pos_b
+gen "hey penny." 1000 pos_c
+mkdir -p positives
+for d in pos_a pos_b pos_c; do for f in $d/*.wav; do cp -n "$f" "positives/${d}_$(basename "$f")"; done; done
+echo "positives: $(ls positives | wc -l)"
+
+say "3/7 sound-alike negatives (so 'Hey Jenny' or 'every penny' don't wake her)"
+mkdir -p adversarial
+i=0
+for t in "penny" "hey jenny" "hey benny" "hey kenny" "hey honey" "hey pen" "hey any" "hey many" \
+         "happy" "hey penne" "hey jarvis" "every penny" "a penny for your thoughts" "hey there" \
+         "hey peggy" "hey betty" "hey eddie" "pretty penny" "hey" "spinning"; do
+  i=$((i+1)); gen "$t" 150 "adv_$i"
+  for f in adv_$i/*.wav; do cp -n "$f" "adversarial/adv${i}_$(basename "$f")"; done
+done
+echo "adversarial: $(ls adversarial | wc -l)"
+
+say "4/7 background audio (room echoes, noise, music)"
+python3 - <<'PY'
+import os
+from pathlib import Path
+import numpy as np, scipy.io.wavfile, datasets
+from tqdm import tqdm
+if not os.path.exists("mit_rirs"):
+    os.mkdir("mit_rirs")
+    ds = datasets.load_dataset("davidscripka/MIT_environmental_impulse_responses", split="train", streaming=True)
+    for row in tqdm(ds):
+        name = row["audio"]["path"].split("/")[-1]
+        scipy.io.wavfile.write(os.path.join("mit_rirs", name), 16000, (row["audio"]["array"] * 32767).astype(np.int16))
+def convert(src_glob, out):
+    if os.path.exists(out) and os.listdir(out): return
+    os.makedirs(out, exist_ok=True)
+    files = [str(p) for p in Path(".").glob(src_glob)]
+    d = datasets.Dataset.from_dict({"audio": files}).cast_column("audio", datasets.Audio(sampling_rate=16000))
+    for row in tqdm(d):
+        name = Path(row["audio"]["path"]).stem + ".wav"
+        scipy.io.wavfile.write(os.path.join(out, name), 16000, (row["audio"]["array"] * 32767).astype(np.int16))
+if not os.path.exists("audioset/audio"):
+    os.makedirs("audioset", exist_ok=True)
+    os.system("wget -q -O audioset/bal_train09.tar https://huggingface.co/datasets/agkphysics/AudioSet/resolve/main/data/bal_train09.tar && cd audioset && tar -xf bal_train09.tar")
+convert("audioset/audio/**/*.flac", "audioset_16k")
+if not os.path.exists("fma/fma_small"):
+    os.makedirs("fma", exist_ok=True)
+    os.system("wget -q -O fma/fma_xs.zip https://huggingface.co/datasets/mchl914/fma_xsmall/resolve/main/fma_xs.zip && cd fma && unzip -q fma_xs.zip")
+convert("fma/fma_small/**/*.mp3", "fma_16k")
+print("rirs", len(os.listdir("mit_rirs")), "audioset", len(os.listdir("audioset_16k")), "fma", len(os.listdir("fma_16k")))
+PY
+
+say "5/7 augment and build features"
+python3 - <<'PY'
+import os
+from mmap_ninja.ragged import RaggedMmap
+from microwakeword.audio.augmentation import Augmentation
+from microwakeword.audio.clips import Clips
+from microwakeword.audio.spectrograms import SpectrogramGeneration
+augmenter = Augmentation(
+    augmentation_duration_s=3.2,
+    augmentation_probabilities={"SevenBandParametricEQ": 0.1, "TanhDistortion": 0.1, "PitchShift": 0.1,
+        "BandStopFilter": 0.1, "AddColorNoise": 0.1, "AddBackgroundNoise": 0.75, "Gain": 1.0, "RIR": 0.5},
+    impulse_paths=["mit_rirs"], background_paths=["fma_16k", "audioset_16k"],
+    background_min_snr_db=-5, background_max_snr_db=10, min_jitter_s=0.195, max_jitter_s=0.205)
+def build(src, out_root, train_rep):
+    if os.path.exists(os.path.join(out_root, "testing")): return
+    clips = Clips(input_directory=src, file_pattern="*.wav", max_clip_duration_s=None,
+                  remove_silence=False, random_split_seed=10, split_count=0.1)
+    for split, name, rep, slide in (("training", "train", train_rep, 10), ("validation", "validation", 1, 10), ("testing", "test", 1, 1)):
+        d = os.path.join(out_root, split); os.makedirs(d, exist_ok=True)
+        spec = SpectrogramGeneration(clips=clips, augmenter=augmenter, slide_frames=slide, step_ms=10)
+        RaggedMmap.from_generator(out_dir=os.path.join(d, "wakeword_mmap"),
+            sample_generator=spec.spectrogram_generator(split=name, repeat=rep), batch_size=100, verbose=True)
+build("positives", "features_positive", 2)
+build("adversarial", "features_adversarial", 1)
+PY
+
+say "6/7 negative datasets (speech, dinner party, no speech)"
+mkdir -p negative_datasets
+for f in dinner_party dinner_party_eval no_speech speech; do
+  if [ ! -d "negative_datasets/$f" ]; then
+    wget -q -O "negative_datasets/$f.zip" "https://huggingface.co/datasets/kahrendt/microwakeword/resolve/main/$f.zip"
+    unzip -q "negative_datasets/$f.zip" -d negative_datasets && rm "negative_datasets/$f.zip"
+  fi
+done
+
+say "7/7 train ($STEPS steps) and convert to a streaming model"
+python3 - <<PY
+import yaml
+neg = lambda d, w, trunc="random": {"features_dir": d, "sampling_weight": w, "penalty_weight": 1.0, "truth": False, "truncation_strategy": trunc, "type": "mmap"}
+config = {
+  "window_step_ms": 10, "train_dir": "trained_models/hey_penny",
+  "features": [
+    {"features_dir": "features_positive", "sampling_weight": 2.0, "penalty_weight": 1.0, "truth": True, "truncation_strategy": "truncate_start", "type": "mmap"},
+    neg("features_adversarial", 4.0, "truncate_start"),
+    neg("negative_datasets/speech", 10.0), neg("negative_datasets/dinner_party", 10.0),
+    neg("negative_datasets/no_speech", 5.0), neg("negative_datasets/dinner_party_eval", 0.0, "split"),
+  ],
+  "training_steps": [$STEPS], "positive_class_weight": [1], "negative_class_weight": [20],
+  "learning_rates": [0.001], "batch_size": 128,
+  "time_mask_max_size": [0], "time_mask_count": [0], "freq_mask_max_size": [0], "freq_mask_count": [0],
+  "eval_step_interval": 500, "clip_duration_ms": 1500,
+  "target_minimization": 0.9, "minimization_metric": None, "maximization_metric": "average_viable_recall",
+}
+yaml.dump(config, open("training_parameters.yaml", "w"))
+PY
+python3 -m microwakeword.model_train_eval --training_config=training_parameters.yaml \
+  --train 1 --restore_checkpoint 1 --test_tf_nonstreaming 0 --test_tflite_nonstreaming 0 \
+  --test_tflite_nonstreaming_quantized 0 --test_tflite_streaming 0 --test_tflite_streaming_quantized 1 \
+  --use_weights best_weights mixednet --pointwise_filters "64,64,64,64" --repeat_in_block "1, 1, 1, 1" \
+  --mixconv_kernel_sizes '[5], [7,11], [9,15], [23]' --residual_connection "0,0,0,0" \
+  --first_conv_filters 32 --first_conv_kernel_size 5 --stride 3 2>&1 | tee train.log | grep -v "^[0-9]*/[0-9]* \[" || true
+
+mkdir -p out
+cp trained_models/hey_penny/tflite_stream_state_internal_quant/stream_state_internal_quant.tflite out/hey_penny.tflite
+cat > out/hey_penny.json <<'J'
+{
+  "type": "micro",
+  "wake_word": "Hey Penny",
+  "author": "Grana family (trained with microWakeWord)",
+  "website": "https://github.com/jgrana/penny-view-assist",
+  "model": "hey_penny.tflite",
+  "trained_languages": ["en"],
+  "version": 2,
+  "micro": {
+    "probability_cutoff": 0.97,
+    "feature_step_size": 10,
+    "sliding_window_size": 5,
+    "tensor_arena_size": 30000,
+    "minimum_esphome_version": "2024.7.0"
+  }
+}
+J
+say "done"
+ls -la out
+grep -iE "false accepts per hour|recall|cutoff" train.log | tail -20 || true
