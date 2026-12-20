@@ -50,5 +50,7 @@ go2rtc's `stream.html?mode=mse`.
 ## Front door card (2026.7.0-penny.13)
 
 `custom:penny-door` (config `camera`, `lock`, `status`, optional `title`) is the popup for the building
-intercom: live MJPEG picture, call status and one unlock button that calls `lock.unlock`. `demo: true`
+intercom: live picture, call status and one unlock button that calls `lock.unlock`. The wall's browser
+can't play MJPEG (`multipart/x-mixed-replace`), in an `<img>` or through `fetch`, so since penny.14 the card
+fetches stills back to back (about 4 a second) and hides them if they stop changing. `demo: true`
 never sends the unlock; use it for previews. Opened by penny-ai's "Penny: front door" automation.
