@@ -133,3 +133,10 @@ Grocy integration; this module reuses that entry's URL and key). Publishes `sens
 Names are matched loosely and refused when ambiguous. Staples that drop below their minimum go on
 `todo.shopping_list`; bought ones are ticked off. The HA scripts in penny-ai `ha/penny_pantry.yaml` wrap it
 for voice and for the Claude app's Home Assistant connector. The wall's Pantry screen is in penny-beacon.
+
+## Camera popups (2026.7.0-penny.28, penny_cards.js 0.12.2)
+
+- Front door: each new still is decoded off screen before it replaces the picture, and the "Connecting…" note
+  hides once pictures arrive. Swapping src on the visible image made WebKitGTK paint it blank between frames,
+  so the note flickered through about four times a second.
+- Camera and front door cards use light text: they sit on the dark popup, where the light-theme greys were unreadable.
