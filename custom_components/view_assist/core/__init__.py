@@ -66,9 +66,9 @@ class CoreManager:
                 self.config, [Platform.UPDATE]
             )
 
-        # Penny: "busy" calendars (calendar.py)
+        # Penny: "busy" calendars (calendar.py) and the wall brightness slider (number.py)
         await self.hass.config_entries.async_forward_entry_setups(
-            self.config, [Platform.CALENDAR]
+            self.config, [Platform.CALENDAR, Platform.NUMBER]
         )
 
         # Reload any running device config entries to pick up core changes
@@ -100,7 +100,9 @@ class CoreManager:
             _LOGGER.debug("Unloading update notifications")
             await hass.config_entries.async_unload_platforms(config, [Platform.UPDATE])
 
-        await hass.config_entries.async_unload_platforms(config, [Platform.CALENDAR])
+        await hass.config_entries.async_unload_platforms(
+            config, [Platform.CALENDAR, Platform.NUMBER]
+        )
 
         unloader_tasks = set()
         for module in LOAD_MODULES:

@@ -54,3 +54,15 @@ intercom: live picture, call status and one unlock button that calls `lock.unloc
 can't play MJPEG (`multipart/x-mixed-replace`), in an `<img>` or through `fetch`, so since penny.14 the card
 fetches stills back to back (about 4 a second) and hides them if they stop changing. `demo: true`
 never sends the unlock; use it for previews. Opened by penny-ai's "Penny: front door" automation.
+
+## Night clock and wall brightness (2026.7.0-penny.16)
+
+- `penny_cards.js` 0.9.0 adds a night clock to the wall tweaks: while `schedule.penny_night`
+  is on, after a minute without a touch the wall shows a dim clock (time, date, outside
+  temperature) over everything. A tap hides it for a minute. It stays hidden while the
+  satellite (`assist_satellite.penny_assist_satellite`) is busy or a Penny card is up in a popup.
+- `number.py` adds `number.wall_brightness` ("Wall brightness", 0-100) on the master entry. It
+  reads and sets the monitor backlight through the Penny Kiosk REST server on
+  127.0.0.1:8080 (`GET /brightness`, `POST /set_brightness`, Penny Kiosk 1.3.2-penny.5), and
+  is unavailable until the monitor answers over DDC/CI. Polled every 5 minutes.
+- Home Assistant side: penny-ai `ha/penny_night.yaml` and `docs/screen.md` ("Night mode").
