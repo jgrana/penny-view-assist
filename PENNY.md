@@ -99,3 +99,15 @@ to the top left (over Penny Beacon's whale menu button) and is dark to match the
 - `penny/sounds/door_unlocked.wav`: a one-second two-note chime (E5 then A5), made with Python's `wave` module.
   penny-ai's automation "Penny: front door unlocked" plays it on the wall before saying "Front door unlocked."
 
+
+## Conversation log and feedback (2026.7.0-penny.24)
+
+`penny/conversation_log.py` writes every chat log event (questions, answers, tool calls and results,
+agent) to `/config/penny/conversations/YYYY-MM-DD.jsonl` and keeps 90 days. Feedback comes in as the
+event `penny_feedback` (`rating` up/down, `note`, `conversation_id`): the answer bubble's thumbs fire it,
+and so can a voice automation. Service `view_assist.penny_conversations` (`days`, `problems_only`,
+`limit`; returns a response) groups the log into conversations and flags likely problems:
+`apology_or_error`, `not_understood`, `tool_error`, `user_corrected`, `asked_again`, `thumbs_down`,
+`no_answer`, `slow`. penny-ai's `script.penny_conversation_review` wraps it for the weekly review task.
+The custom overlay files are fetched with `no-cache` (view_assist.js 1.0.29-penny.1) so overlay changes
+reach the wall after an update.

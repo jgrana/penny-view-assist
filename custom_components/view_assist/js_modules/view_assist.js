@@ -723,13 +723,14 @@ class ViewAssist {
     // Add custom overlays html/css
     try {
       // Load custom overlays html
-      const response = await fetch("/view_assist/custom_overlays/overlay.html");
+      // Penny: no-cache, so overlay changes reach the wall after an update
+      const response = await fetch("/view_assist/custom_overlays/overlay.html", { cache: "no-cache" });
       if (response.ok) {
         const custom_html = await response.text();
         htmlElement.shadowRoot.innerHTML += custom_html;
 
         // Load custom css
-        const custom_css = await fetch("/view_assist/custom_overlays/overlay.css");
+        const custom_css = await fetch("/view_assist/custom_overlays/overlay.css", { cache: "no-cache" });
         if (custom_css.ok) {
           st.innerHTML += await custom_css.text();
         }

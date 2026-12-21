@@ -112,7 +112,7 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
 
         answer = _clean(str(text))
         seconds = min(45, max(8, 6 + len(answer) // 18))
-        data: dict[str, Any] = {"answer": answer, "seconds": seconds}
+        data: dict[str, Any] = {"answer": answer, "seconds": seconds, "conversation_id": conversation_id}
         if question := questions.get(conversation_id):
             data["question"] = question
         _LOGGER.debug("Penny answers: showing %s chars for %s", len(answer), agent_id)

@@ -13,6 +13,7 @@ from .data import set_runtime_data_for_config
 from .devices import DeviceManager
 from .helpers import get_integration_entries, get_master_config_entry, is_first_instance
 from .penny import answers as penny_answers
+from .penny import conversation_log as penny_conversation_log
 from .penny import camera_relay as penny_camera_relay
 from .penny import wall_panel as penny_wall_panel
 from .migration import async_migrate_view_assist_config_entry
@@ -66,6 +67,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         await CoreManager(hass, entry).async_start()
         # Penny: show Claude's spoken answers on the wall screen
         penny_answers.async_setup(hass, entry)
+        # Penny: log every conversation for the weekly review (/config/penny/conversations)
+        penny_conversation_log.async_setup(hass, entry)
         # Penny: let go2rtc relay Nest cameras to the wall (old camera/web_rtc_offer command)
         penny_camera_relay.async_setup(hass)
         # Penny: the wall's home page, panel /penny

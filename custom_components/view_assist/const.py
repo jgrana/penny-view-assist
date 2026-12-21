@@ -48,13 +48,13 @@ JSMODULES = [
     {
         "name": "View Assist Helper",
         "filename": "view_assist.js",
-        "version": "1.0.29",
+        "version": "1.0.29-penny.1",
     },
     # Penny: wall-screen popup cards (penny-weather, penny-agenda, ...)
     {
         "name": "Penny Cards",
         "filename": "penny_cards.js",
-        "version": "0.11.1",
+        "version": "0.12.0",
     },
 ]
 # mins between checks for updated versions of dashboard and views
