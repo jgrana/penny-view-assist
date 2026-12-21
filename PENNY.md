@@ -91,3 +91,11 @@ Penny's spoken answers no longer open a popup. `penny/answers.py` fires the Home
 small speech bubble under Penny's corner pill, with a progress line; tap to close. The pill itself moved
 to the top left (over Penny Beacon's whale menu button) and is dark to match the Penny theme. The
 `custom:penny-answer` card is still there for anyone who calls `script.penny_popup` with it.
+
+## Unlock confirmation (2026.7.0-penny.23)
+
+- `penny_cards.js` 0.11.1: after a successful unlock the door card turns its button bright green with a check
+  ("Front door unlocked"), changes the headline to "Door unlocked", and closes after 6 s.
+- `penny/sounds/door_unlocked.wav`: a one-second two-note chime (E5 then A5), made with Python's `wave` module.
+  penny-ai's automation "Penny: front door unlocked" plays it on the wall before saying "Front door unlocked."
+
