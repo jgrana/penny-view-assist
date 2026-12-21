@@ -78,3 +78,8 @@ frontend does. That needs an admin user, which the wall's `kiosk` user is. penny
 `script.penny_show_recipe` (field `recipe`) opens it on the wall for 15 minutes; Penny uses it by voice,
 and anything on the wall can call it to open a recipe on tap.
 
+## Door card defaults (2026.7.0-penny.21)
+
+`penny_cards.js` 0.10.1: `custom:penny-door` fills in our front door's camera, lock and call status sensor
+(`307_third_st_front_door_*`) when its config leaves them out. The Penny Beacon home opens the card as a bare
+`{type: custom:penny-door}`, so before this its picture never loaded and the unlock button failed (no lock).
