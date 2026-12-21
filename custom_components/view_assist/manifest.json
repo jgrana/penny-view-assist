@@ -3,11 +3,11 @@
   "name": "View Assist",
   "codeowners": ["@dinki"],
   "config_flow": true,
-  "dependencies": ["http","lovelace","blueprint", "google_assistant", "esphome"],
+  "dependencies": ["http","lovelace","blueprint", "google_assistant", "esphome", "frontend", "panel_custom"],
   "documentation": "https://github.com/dinki/view_assist_integration",
   "integration_type": "device",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/dinki/view_assist_integration/issues",
   "requirements": ["wordtodigits==1.0.2", "beautifulsoup4>=4.11.0"],
-  "version": "2026.7.0-penny.14"
+  "version": "2026.7.0-penny.15"
 }
