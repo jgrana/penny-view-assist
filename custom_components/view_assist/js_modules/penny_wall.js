@@ -80,7 +80,7 @@ const WALL_CSS = `
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
 .wall { height: 100%; display: grid; gap: 18px; padding: 34px 34px 28px;
-  grid-template-rows: 170px 224px 186px minmax(0, 1fr) 262px 236px 84px; }
+  grid-template-rows: 160px 232px 186px minmax(0, 1fr) 316px 196px 84px; }
 .card { background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.08); border-radius: 30px; }
 .label { font-size: 19px; letter-spacing: .14em; text-transform: uppercase; color: #8b9bb8; font-weight: 600; }
 .muted { color: #8b9bb8; }
@@ -112,15 +112,15 @@ ha-icon { --mdc-icon-size: 34px; }
 .person.away .av { filter: grayscale(.6); opacity: .7; }
 
 /* weather */
-.wx { display: grid; grid-template-columns: 270px 1fr 1px 400px; gap: 26px; align-items: center; padding: 22px 30px; }
+.wx { display: grid; grid-template-columns: 250px 1fr 1px 1fr; gap: 22px; align-items: center; padding: 22px 30px; }
 .wx .now { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; }
 .wx .now ha-icon { --mdc-icon-size: 76px; color: #fcd34d; grid-row: span 2; }
 .wx .now .tmp { font-family: Fraunces, Georgia, serif; font-size: 78px; line-height: 1; font-weight: 600; }
 .wx .now .cond { font-size: 22px; color: #b8c4dc; }
 .wx .now .hl { grid-column: 1 / -1; font-size: 20px; color: #8b9bb8; margin-top: 12px; }
 .wx .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; text-align: center; }
-.wx .slot .h { font-size: 18px; color: #8b9bb8; } .wx .slot ha-icon { --mdc-icon-size: 38px; color: #c7d2fe; margin: 8px 0 4px; }
-.wx .slot .v { font-size: 24px; font-weight: 600; } .wx .slot .lo { font-size: 18px; color: #8b9bb8; }
+.wx .slot .h { font-size: 18px; color: #8b9bb8; white-space: nowrap; } .wx .slot ha-icon { --mdc-icon-size: 38px; color: #c7d2fe; margin: 8px 0 4px; }
+.wx .slot .v { font-size: 24px; font-weight: 600; white-space: nowrap; } .wx .slot .lo { font-size: 18px; color: #8b9bb8; }
 .wx .sep { align-self: stretch; background: rgba(255,255,255,.08); }
 .chips { grid-column: 1 / -1; display: flex; gap: 12px; }
 .chip { flex: 1; display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; border-radius: 18px;
@@ -166,7 +166,8 @@ ha-icon { --mdc-icon-size: 34px; }
 .ev { position: absolute; border-radius: 10px; padding: 4px 8px; overflow: hidden; font-size: 17px; line-height: 1.2;
   border-left: 5px solid; z-index: 2; }
 .ev b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ev small { font-size: 14px; opacity: .8; white-space: nowrap; }
+.ev small { display: block; font-size: 14px; opacity: .8; white-space: nowrap; }
+.ev.short { padding: 2px 8px; display: flex; align-items: center; } .ev.short small { display: none; } .ev.short b { font-size: 15px; }
 .ev.busy { background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgba(255,255,255,.04) 8px 16px); }
 
 /* rooms */
@@ -199,6 +200,7 @@ ha-icon { --mdc-icon-size: 34px; }
 .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item.done { opacity: .45; } .item.done .bx { background: #22c55e; border-color: #22c55e; }
 .item.done .bx:after { content: "✓"; font-size: 17px; color: #fff; }
+.list .item { padding: 6px 2px; }
 .list .more, .list .empty { font-size: 17px; color: #64748b; margin-top: auto; padding-top: 4px; }
 
 /* footer */
@@ -538,7 +540,7 @@ class PennyWall extends HTMLElement {
       const dd = Math.round((startOfDay(d) - day0) / 86400000);
       return (dd === 0 ? "Today" : dd === 1 ? "Tomorrow" : d.toLocaleDateString("en-US", { weekday: "long" })) + " · " + fmtTime(d);
     };
-    const evHtml = (e, style) => `<div class="ev ${e.busy ? "busy" : ""}" style="${style};background-color:${hexA(e.color, e.busy ? .14 : .26)};border-color:${e.color}">
+    const evHtml = (e, style) => `<div class="ev ${e.busy ? "busy" : ""} ${e.short ? "short" : ""}" style="${style};background-color:${hexA(e.color, e.busy ? .14 : .26)};border-color:${e.color}">
       <b>${wesc(e.title)}</b>${e.allDay ? "" : `<small>${fmtTime(e.s)}–${fmtTime(e.e)}</small>`}</div>`;
     const cols = days.map((d) => {
       const dEnd = addDays(d, 1);
@@ -559,7 +561,8 @@ class PennyWall extends HTMLElement {
         const top = Math.max(0, pct(e.cs)), bot = Math.min(100, pct(e.ce));
         if (bot <= 0 || top >= 100) return "";
         const w = 100 / e.lanes;
-        return evHtml(e, `top:${top}%;height:calc(${Math.max(bot - top, 4)}% - 3px);left:calc(${e.lane * w}% + 3px);width:calc(${w}% - 6px)`);
+        const mins = (e.ce - e.cs) / 60000;
+        return evHtml({ ...e, short: mins < 50 }, `top:${top}%;height:max(calc(${bot - top}% - 3px), 30px);left:calc(${e.lane * w}% + 3px);width:calc(${w}% - 6px)`);
       }).join("");
       return `<div class="col ${dayKey(d) === dayKey(now) ? "today" : ""}">${lines}${blocks}${nowLine}</div>`;
     }).join("");
@@ -593,8 +596,8 @@ class PennyWall extends HTMLElement {
       if (hum && !isNaN(+hum.state)) bits.push(`${Math.round(+hum.state)}% humidity`);
       if (!temp) {
         if (light) bits.push(light.state === "on" ? (light.attributes.brightness ? `Lights ${Math.round(light.attributes.brightness / 2.55)}%` : "Lights on") : light.state === "unavailable" ? "Light offline" : "Lights off");
-        if (cover) bits.push(cover.state === "closed" ? "shades closed" : cover.state === "unavailable" ? "shades offline" : "shades open");
-        if (fan) bits.push(fan.state === "on" ? "fan on" : "fan off");
+        if (fan && fan.state === "on") bits.push("Fan on");
+        if (noise && noise.state === "on") bits.push("White noise");
         if (lock) bits.push(lock.state === "locked" ? "Locked" : lock.state === "unlocked" ? "Unlocked" : lock.state);
       }
       const btn = (kind, ent, icon, on) => ent ? `<button class="rb tap ${kind} ${on ? "on" : ""} ${ent.state === "unavailable" ? "off-line" : ""}" data-toggle="${ent.entity_id}" data-kind="${kind}"><ha-icon icon="${icon}"></ha-icon></button>` : "";
