@@ -412,3 +412,24 @@ penny_conversations:
         number:
           min: 1
           max: 1000
+penny_pantry:
+  name: "Penny: pantry (Grocy staples)"
+  description: "List the family's staples, or record that some were used, bought, set to an amount or ran out. Low staples go on the Grocery list; bought ones are ticked off it."
+  fields:
+    action:
+      name: "Action"
+      description: "list or update"
+      default: list
+      selector:
+        select:
+          options: ["list", "update"]
+    items:
+      name: "Items"
+      description: "For update: a list of {name, action: used|bought|set|out, amount}"
+      selector:
+        object:
+    grocery:
+      name: "Update the Grocery list"
+      default: true
+      selector:
+        boolean:

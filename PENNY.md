@@ -123,3 +123,13 @@ weather, agenda, door) sit in the middle of the screen.
 "That was wrong" / "good answer" (automation `penny_feedback_by_voice` in penny-ai `ha/penny_review.yaml`)
 fires `penny_feedback` with no conversation id. The log credits it to the newest conversation whose
 last thing said is not the feedback sentence itself, since the feedback is its own conversation.
+
+## Pantry (2026.7.0-penny.27)
+
+`penny/pantry.py`: the family's staples in Grocy (the Grocy app on the Pi, connected through the
+Grocy integration; this module reuses that entry's URL and key). Publishes `sensor.penny_pantry`
+(state = staples running low, attribute `items`) every 5 minutes and after changes, and the service
+`view_assist.penny_pantry` (action list | update with items [{name, action used|bought|set|out, amount}]).
+Names are matched loosely and refused when ambiguous. Staples that drop below their minimum go on
+`todo.shopping_list`; bought ones are ticked off. The HA scripts in penny-ai `ha/penny_pantry.yaml` wrap it
+for voice and for the Claude app's Home Assistant connector. The wall's Pantry screen is in penny-beacon.
