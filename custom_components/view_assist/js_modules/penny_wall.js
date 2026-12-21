@@ -7,7 +7,7 @@
  * server; everything else from Home Assistant (presence, weather, calendars,
  * to-do lists, lights, shades, cameras, media). Beacon stays one tap away.
  */
-const PENNY_WALL_VERSION = "0.1.0";
+const PENNY_WALL_VERSION = "0.1.1";
 
 const WALL_DEFAULTS = {
   weather: "weather.home",
@@ -562,7 +562,7 @@ class PennyWall extends HTMLElement {
         if (bot <= 0 || top >= 100) return "";
         const w = 100 / e.lanes;
         const mins = (e.ce - e.cs) / 60000;
-        return evHtml({ ...e, short: mins < 50 }, `top:${top}%;height:max(calc(${bot - top}% - 3px), 30px);left:calc(${e.lane * w}% + 3px);width:calc(${w}% - 6px)`);
+        return evHtml({ ...e, short: mins < 75 }, `top:${top}%;height:max(calc(${bot - top}% - 3px), 30px);left:calc(${e.lane * w}% + 3px);width:calc(${w}% - 6px)`);
       }).join("");
       return `<div class="col ${dayKey(d) === dayKey(now) ? "today" : ""}">${lines}${blocks}${nowLine}</div>`;
     }).join("");
