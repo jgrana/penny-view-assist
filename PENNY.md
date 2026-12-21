@@ -111,3 +111,9 @@ and so can a voice automation. Service `view_assist.penny_conversations` (`days`
 `no_answer`, `slow`. penny-ai's `script.penny_conversation_review` wraps it for the weekly review task.
 The custom overlay files are fetched with `no-cache` (view_assist.js 1.0.29-penny.1) so overlay changes
 reach the wall after an update.
+
+## Centered popups (2026.7.0-penny.25)
+
+Browser Mod pins popups 40px from the top. On the wall, `penny_cards.js` 0.12.1 adds a style to the
+`browser-mod-popup` shadow root that sets `--dialog-surface-margin-top: auto`, so popups (cameras,
+weather, agenda, door) sit in the middle of the screen.
