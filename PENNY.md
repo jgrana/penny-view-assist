@@ -66,3 +66,15 @@ never sends the unlock; use it for previews. Opened by penny-ai's "Penny: front 
   127.0.0.1:8080 (`GET /brightness`, `POST /set_brightness`, Penny Kiosk 1.3.2-penny.5), and
   is unavailable until the monitor answers over DDC/CI. Polled every 5 minutes.
 - Home Assistant side: penny-ai `ha/penny_night.yaml` and `docs/screen.md` ("Night mode").
+
+## Recipe card (2026.7.0-penny.20)
+
+`penny_cards.js` 0.10.0 adds `custom:penny-recipe` (config `recipe`: a Mealie recipe id/slug): the photo,
+the family's notes (yellow box), ingredients in two columns with section headers, and numbered steps, in a
+scrolling card with a close button. It reads the text through penny-ai's `script.penny_recipe_read`
+(returns `image_id`, the recipe's Mealie UUID) and loads the photo from the Mealie app
+(`a0d7b954_mealie`) through Home Assistant's ingress proxy, opening an ingress session the way the
+frontend does. That needs an admin user, which the wall's `kiosk` user is. penny-ai's
+`script.penny_show_recipe` (field `recipe`) opens it on the wall for 15 minutes; Penny uses it by voice,
+and anything on the wall can call it to open a recipe on tap.
+
