@@ -22,7 +22,7 @@ const WALL_DEFAULTS = {
   cameras: [
     { name: "Nursery", stream: "nursery" },
     { name: "Front door", door: true, entity: "camera.307_third_st_front_door_main_door_station" },
-    { name: "Living room", stream: "living_room" },
+    { name: "Elevator", stream: "entryway" },
   ],
   rooms: [
     { name: "Living Room", light: "light.living_room", cover: "cover.living_room_shades" },
