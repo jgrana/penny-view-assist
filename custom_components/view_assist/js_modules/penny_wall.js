@@ -7,7 +7,7 @@
  * server; everything else from Home Assistant (presence, weather, calendars,
  * to-do lists, lights, shades, cameras, media). Beacon stays one tap away.
  */
-const PENNY_WALL_VERSION = "0.1.1";
+const PENNY_WALL_VERSION = "0.1.2";
 
 const WALL_DEFAULTS = {
   weather: "weather.home",
@@ -261,7 +261,7 @@ class PennyWall extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${WALL_CSS}</style>
       <div class="wall">
         <div class="head"><div class="clock"></div><div class="alerts"></div><div class="people"></div></div>
-        <div class="card wx"></div>
+        <div class="card wx tap" data-act="weather"></div>
         <div class="cams"></div>
         <div class="card cal"></div>
         <div class="rooms"></div>
@@ -697,6 +697,8 @@ class PennyWall extends HTMLElement {
       this._hass.callService(domain, "toggle", {}, { entity_id: d.toggle });
     } else if (d.act === "door") {
       this.popup({ type: "custom:penny-door" });
+    } else if (d.act === "weather") {
+      this.popup({ type: "custom:penny-weather", entity: this._cfg.weather });
     } else if (d.act === "noise") {
       this._hass.callService("input_boolean", "turn_off", {}, { entity_id: "input_boolean.nursery_white_noise" });
     } else if (d.cam != null) {

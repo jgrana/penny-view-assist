@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 _LOGGER = logging.getLogger(__name__)
 
 URL_PATH = "penny"
-WALL_VERSION = "0.1.1"  # keep in step with PENNY_WALL_VERSION in penny_wall.js
+WALL_VERSION = "0.1.2"  # keep in step with PENNY_WALL_VERSION in penny_wall.js
 
 
 async def async_setup(hass: HomeAssistant) -> None:
