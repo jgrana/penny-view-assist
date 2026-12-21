@@ -83,3 +83,11 @@ and anything on the wall can call it to open a recipe on tap.
 `penny_cards.js` 0.10.1: `custom:penny-door` fills in our front door's camera, lock and call status sensor
 (`307_third_st_front_door_*`) when its config leaves them out. The Penny Beacon home opens the card as a bare
 `{type: custom:penny-door}`, so before this its picture never loaded and the unlock button failed (no lock).
+
+## Answer bubble (2026.7.0-penny.22)
+
+Penny's spoken answers no longer open a popup. `penny/answers.py` fires the Home Assistant event
+`penny_answer` (`answer`, `question`, `seconds`) and `penny_cards.js` 0.11.0 shows it on the wall as a
+small speech bubble under Penny's corner pill, with a progress line; tap to close. The pill itself moved
+to the top left (over Penny Beacon's whale menu button) and is dark to match the Penny theme. The
+`custom:penny-answer` card is still there for anyone who calls `script.penny_popup` with it.

@@ -2,8 +2,8 @@
 
 Home Assistant keeps a chat log for every conversation and lets integrations
 subscribe to it. When an LLM agent (Claude) adds a reply while one of View
-Assist's voice satellites is mid-conversation, we call the `script.penny_popup`
-script (defined in the Penny repo, ha/penny_screen.yaml) with a penny-answer card.
+Assist's voice satellites is mid-conversation, we fire the `penny_answer` event;
+the wall (penny_cards.js) shows it as a small speech bubble under Penny's corner pill.
 
 Replies from Home Assistant's own sentence handling are skipped: those already
 have their own cards (weather, agenda, lists, timers). With "prefer local handling"
@@ -28,6 +28,7 @@ from ..typed import VAConfigEntry, VAType
 _LOGGER = logging.getLogger(__name__)
 
 POPUP_SCRIPT = "script.penny_popup"
+ANSWER_EVENT = "penny_answer"
 LOCAL_AGENTS = ("conversation.home_assistant", "homeassistant")
 BUSY_STATES = ("listening", "processing", "responding")
 RECENT_POPUP = timedelta(seconds=12)
@@ -98,8 +99,6 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
         agent_id = content.get("agent_id") or ""
         if not text or content.get("tool_calls") or agent_id in LOCAL_AGENTS:
             return
-        if not hass.services.has_service("script", POPUP_SCRIPT.split(".", 1)[1]):
-            return
         # Only when a wall satellite is the one talking, not the phone app or a test.
         if not any(
             (st := hass.states.get(mic)) and st.state in BUSY_STATES
@@ -112,21 +111,14 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
             return
 
         answer = _clean(str(text))
-        short = len(answer) <= 70
         seconds = min(45, max(8, 6 + len(answer) // 18))
-        card: dict[str, Any] = {"type": "custom:penny-answer", "answer": answer}
+        data: dict[str, Any] = {"answer": answer, "seconds": seconds}
         if question := questions.get(conversation_id):
-            card["question"] = question
+            data["question"] = question
         _LOGGER.debug("Penny answers: showing %s chars for %s", len(answer), agent_id)
-        ours["at"] = dt_util.utcnow()
-        hass.async_create_task(
-            hass.services.async_call(
-                "script",
-                POPUP_SCRIPT.split(".", 1)[1],
-                {"card": card, "seconds": seconds, "size": "toast" if short else "wide"},
-                blocking=False,
-            )
-        )
+        # The wall shows this as a small speech bubble under Penny's corner pill
+        # (penny_cards.js "answer bubble"), not as a popup.
+        hass.bus.async_fire(ANSWER_EVENT, data)
 
     entry.async_on_unload(async_subscribe_chat_logs(hass, _on_chat_log))
     _LOGGER.debug("Penny answers: listening to chat logs")

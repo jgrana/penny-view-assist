@@ -1,8 +1,9 @@
-/* Penny corner pill. Sized for a 1080x1920 portrait wall screen. */
+/* Penny corner pill, top left over the whale menu button (Penny Beacon). Sized for a
+   1080x1920 portrait wall screen. Her answers appear in a bubble just below it. */
 #penny_corner .penny-pill {
     position: fixed;
-    top: 28px;
-    right: 28px;
+    top: 4px;
+    left: 4px;
     z-index: 9999;
     pointer-events: none;
     font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -12,20 +13,20 @@
     align-items: center;
     gap: 18px;
     padding: 10px 34px 10px 12px;
-    background: rgba(255, 255, 255, 0.96);
+    background: rgba(15, 23, 42, 0.97);
     border-radius: 999px;
-    box-shadow: 0 18px 50px rgba(20, 18, 12, 0.22), 0 0 0 1px rgba(20, 18, 12, 0.05);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(96, 165, 250, 0.35);
     animation: penny-in .28s cubic-bezier(.2, .9, .3, 1.2);
 }
 #penny_corner .penny-state.active { display: flex !important; }
-#penny_corner .penny-text { font-size: 32px; font-weight: 600; color: #1C1B18; letter-spacing: -0.01em; }
+#penny_corner .penny-text { font-size: 32px; font-weight: 600; color: #EAF0FF; letter-spacing: -0.01em; }
 
 #penny_corner .penny-avatar { position: relative; width: 84px; height: 84px; flex: none; }
 #penny_corner .penny-avatar .whale { width: 84px; height: 84px; display: block; }
 #penny_corner .penny-badge {
     position: absolute; right: -16px; bottom: -6px;
     width: 38px; height: 38px; border-radius: 50%;
-    background: #3B82F6; border: 3px solid #fff;
+    background: #3B82F6; border: 3px solid #0F172A;
     display: flex; align-items: center; justify-content: center; gap: 3px;
 }
 /* listening: mic with pulsing ring */
