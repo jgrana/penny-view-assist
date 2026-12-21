@@ -863,6 +863,9 @@ class TimerManager:
         device_domain = get_mic_device_domain(self.hass, timer.entity_id)
         if device_domain == "esphome":
             await self._finish_intent_timer(timer_id)
+            # Penny: also announce it, so the wall rings and shows the alarm card
+            # (the ESPHome satellite doesn't always ring on its own).
+            await self._fire_event(timer_id, TimerEvent.EXPIRED)
         else:
             await self._fire_event(timer_id, TimerEvent.EXPIRED)
 

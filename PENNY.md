@@ -140,3 +140,12 @@ for voice and for the Claude app's Home Assistant connector. The wall's Pantry s
   hides once pictures arrive. Swapping src on the visible image made WebKitGTK paint it blank between frames,
   so the note flickered through about four times a second.
 - Camera and front door cards use light text: they sit on the dark popup, where the light-theme greys were unreadable.
+
+## Timer alarm (2026.7.0-penny.29, penny_cards.js 0.12.3)
+
+- `core/timers.py`: a finished timer on the ESPHome satellite also fires `va_timer_expired` (before, only the satellite
+  was told, and it didn't ring), so penny-ai's "timer done" automation can ring the wall.
+- `penny/sounds/timer_chime.wav` (installed to /media/penny): three-note chime with a pause, looped by
+  `script.penny_timer_ring` until stopped.
+- Card `custom:penny-alarm` (title, timer_id): Stop, +1 / +5 / +10 min (scripts `penny_timer_stop` /
+  `penny_timer_snooze`); a tap outside counts as Stop.
