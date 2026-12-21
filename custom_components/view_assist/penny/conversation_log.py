@@ -181,6 +181,10 @@ def async_setup(hass: HomeAssistant, entry: Any) -> None:
     hass.data[f"{DOMAIN}_penny_conv_log"] = True
     folder = _log_dir(hass)
     latest = {"cid": None}
+    # Recent conversations, newest last: (conversation_id, last thing the person said). Voice
+    # feedback ("that was wrong") is a conversation of its own, so it is credited to the newest
+    # conversation that is not the feedback itself.
+    recent: list[tuple[str, str]] = []
 
     def write(line: dict[str, Any]) -> None:
         line.setdefault("ts", dt_util.now().isoformat(timespec="seconds"))
@@ -210,6 +214,9 @@ def async_setup(hass: HomeAssistant, entry: Any) -> None:
         if role == "system":
             return
         latest["cid"] = conversation_id
+        if role == "user" and content.get("content"):
+            said = str(content["content"]).strip().lower()
+            recent[:] = [r for r in recent if r[0] != conversation_id][-19:] + [(conversation_id, said)]
         line: dict[str, Any] = {"cid": conversation_id, "role": role, "agent": content.get("agent_id")}
         if content.get("content"):
             line["text"] = _clip(content["content"])
@@ -230,8 +237,12 @@ def async_setup(hass: HomeAssistant, entry: Any) -> None:
     def on_feedback(event: Event) -> None:
         d = event.data or {}
         rating = str(d.get("rating") or "down").lower()
+        cid = d.get("conversation_id")
+        if not cid:
+            note = str(d.get("note") or "").strip().lower()
+            cid = next((c for c, said in reversed(recent) if not note or said != note), latest["cid"])
         write({
-            "cid": d.get("conversation_id") or latest["cid"],
+            "cid": cid,
             "role": "feedback",
             "rating": "up" if rating in ("up", "good", "1", "true") else "down",
             "note": _clip(d.get("note"), 500),

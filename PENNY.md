@@ -117,3 +117,9 @@ reach the wall after an update.
 Browser Mod pins popups 40px from the top. On the wall, `penny_cards.js` 0.12.1 adds a style to the
 `browser-mod-popup` shadow root that sets `--dialog-surface-margin-top: auto`, so popups (cameras,
 weather, agenda, door) sit in the middle of the screen.
+
+## Voice feedback (2026.7.0-penny.26)
+
+"That was wrong" / "good answer" (automation `penny_feedback_by_voice` in penny-ai `ha/penny_review.yaml`)
+fires `penny_feedback` with no conversation id. The log credits it to the newest conversation whose
+last thing said is not the feedback sentence itself, since the feedback is its own conversation.
