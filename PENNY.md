@@ -149,3 +149,14 @@ for voice and for the Claude app's Home Assistant connector. The wall's Pantry s
   `script.penny_timer_ring` until stopped.
 - Card `custom:penny-alarm` (title, timer_id): Stop, +1 / +5 / +10 min (scripts `penny_timer_stop` /
   `penny_timer_snooze`); a tap outside counts as Stop.
+
+## Change requests (2026.7.0-penny.30)
+
+`penny/changes.py`, service `view_assist.penny_change` (action draft | send | status): a spoken request to change the
+wall becomes a pull request. `draft` saves the request and returns an id. `send` starts a saved Claude Code cloud task,
+and is refused until the person has said something after the draft (read from Home Assistant's chat log), so Penny
+has to read the request back first. Both only work inside a conversation. The task's address and token are read from
+`/config/view_assist/penny_changes.yaml` (created empty). While a request is open, GitHub's public API is checked
+every 5 minutes for a pull request with the line `Penny-Request: <id>`. Event `penny_change` (`status` started | ready |
+merged | closed | no_pr, `request`, `title`, `url`, `session`) drives the notifications in penny-ai `ha/penny_changes.yaml`.
+Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file).

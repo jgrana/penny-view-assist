@@ -433,3 +433,24 @@ penny_pantry:
       default: true
       selector:
         boolean:
+penny_change:
+  name: "Penny: change request"
+  description: "Turn a spoken request to change the wall or Penny's code into a pull request: draft it, send it after a yes, or list recent ones. Draft and send only work while talking to Penny."
+  fields:
+    action:
+      name: "Action"
+      required: true
+      selector:
+        select:
+          options: ["draft", "send", "status"]
+    request:
+      name: "Request"
+      description: "For draft: what to change, in plain words."
+      selector:
+        text:
+          multiline: true
+    id:
+      name: "Draft id"
+      description: "For send: the id that draft returned."
+      selector:
+        text:
