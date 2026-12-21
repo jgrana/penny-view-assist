@@ -306,7 +306,8 @@ async def test_the_real_scripts_and_automation(hass, changes, web):
     ha = yaml.safe_load(Path(os.environ["PENNY_CHANGES_YAML"]).read_text())
     assert await async_setup_component(hass, "script", {"script": ha["script"]})
     assert await async_setup_component(hass, "automation", {"automation": ha["automation"]})
-    phone = mock_service(hass, "notify", "mobile_app_johns_phone")
+    notify = next(a["action"] for a in ha["automation"][0]["actions"] if a.get("action", "").startswith("notify."))
+    phone = mock_service(hass, *notify.split("."))
     note = mock_service(hass, "persistent_notification", "create")
     web.answer(URL, {"claude_code_session_url": SESSION})
 
