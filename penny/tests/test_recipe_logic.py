@@ -39,6 +39,8 @@ def test_names_from_real_lines():
     assert name("6 cups vegetable broth, divided") == "vegetable broth"
     assert name("salt to taste") == "salt"
     assert name("Marinade 1: Bachan's Japanese BBQ sauce with a generous squirt of Dijon mustard") == "bachan's japanese bbq sauce"
+    assert name("1 tbsp freshly grated ginger") == "ginger"
+    assert name("Green onions and toasted sesame seeds to garnish (optional)") == "green onions and toasted sesame seeds"
     assert L.ingredient_name("") == ("", "")
     assert L.ingredient_name("2 cups rice", "Jasmine rice") == ("Jasmine rice", "2 cups")
 
@@ -62,6 +64,12 @@ def test_staples():
     assert staple("1 cup shredded cheese") == "Shredded cheese"
     assert staple("1/2 cup shredded Mexican cheese") == "Shredded cheese"
     assert staple("1/2 cup crumbled feta cheese") is None
+
+
+def test_basics():
+    for line in ("4 cups water", "Kosher salt (such as Diamond Crystal) and black pepper", "salt to taste", "Black pepper"):
+        assert L.is_basic(L.ingredient_name(line)[0]), line
+    assert not L.is_basic("smoked paprika")
 
 
 def test_plan_stats():

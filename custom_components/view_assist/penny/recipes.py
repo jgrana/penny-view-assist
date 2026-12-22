@@ -233,7 +233,11 @@ class Recipes:
         s = logic.staple_for(item, staples, line)
         key = " ".join(logic.words(item))
         res: dict[str, Any] = {"staple": s["name"] if s else None}
-        if key and key in on_list:
+        if logic.is_basic(item):
+            res["status"] = "have"
+            res["staple"] = None
+            res["basic"] = True
+        elif key and key in on_list:
             res["status"] = "on_list"
         elif s and not s.get("low") and float(s.get("amount") or 0) > 0:
             res["status"] = "have"

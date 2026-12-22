@@ -57,12 +57,12 @@ UNITS = {
 }
 # Words after which the rest is how to prepare it, not what to buy.
 PREP_TAIL = re.compile(
-    r"\b(to taste|for (?:serving|garnish|the pan|drizzling|frying)|optional|divided|plus more.*|or more.*|"
+    r"\b(to taste|(?:for|to) (?:serving|serve|garnish|the pan|drizzling|frying)|optional|divided|plus more.*|or more.*|"
     r"at room temperature|room temperature|as needed|if needed)\b.*$")
 QTY = re.compile(r"^(?:[\d½⅓⅔¼¾⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚/.\-–]+|to|a|an|one|two|three|four|five|six|few|couple)$")
 PREP_WORDS = {"chopped", "minced", "diced", "sliced", "grated", "shredded", "shred", "crushed", "peeled", "cubed", "halved",
               "quartered", "torn", "thinly", "finely", "roughly", "coarsely", "packed", "softened", "melted",
-              "beaten", "drained", "rinsed", "trimmed", "cooked", "uncooked", "julienned", "thin-sliced", "thinly-sliced", "sliced", "seeded", "boneless", "skinless", "raw", "soaked", "heaping"}
+              "beaten", "drained", "rinsed", "trimmed", "cooked", "uncooked", "julienned", "freshly", "thin-sliced", "thinly-sliced", "sliced", "seeded", "boneless", "skinless", "raw", "soaked", "heaping"}
 
 
 # Adjectives that may sit before a comma inside the name ("boneless, skinless chicken breasts").
@@ -140,6 +140,16 @@ COMPOUNDS = {"peanut butter", "almond butter", "cashew butter", "apple butter", 
              "almond milk", "oat milk", "soy milk", "cauliflower rice", "rice vinegar", "coconut oil", "sesame oil",
              "cream cheese", "goat cheese", "egg white", "egg yolk", "tomato paste", "tomato sauce", "chicken sausage",
              "bread crumb", "pasta sauce", "rice noodle", "butter lettuce", "rice wine"}
+
+
+# Always in the kitchen: never put on the Grocery list for a recipe.
+BASICS = {"water", "ice", "salt", "kosher salt", "sea salt", "flaky salt", "table salt", "pepper", "black pepper",
+          "ground black pepper", "salt and pepper", "salt and black pepper", "kosher salt and black pepper",
+          "kosher salt and pepper", "cooking spray", "nonstick spray", "hot water", "cold water", "warm water"}
+
+
+def is_basic(name: str) -> bool:
+    return " ".join(words(name)) in {" ".join(words(b)) for b in BASICS}
 
 
 def staple_for(name: str, staples: list[dict[str, Any]], line: str = "") -> dict[str, Any] | None:
