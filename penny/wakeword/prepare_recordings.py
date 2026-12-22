@@ -25,7 +25,7 @@ def cut(audio):
     db = 20 * np.log10(np.sqrt(np.mean(audio[: n * size].reshape(n, size) ** 2, axis=1)) + 1e-6)
     db = np.convolve(db, np.ones(5) / 5, mode="same")
     noise, top = np.percentile(db, 15), np.percentile(db, 97)
-    loud = np.flatnonzero(db > max(noise + 6, noise + 0.3 * (top - noise)))
+    loud = np.flatnonzero(db > max(noise + 6, noise + 0.3 * (top - noise), top - 20))
     if len(loud) == 0:
         return None
     # the longest stretch without a gap of more than 0.35 s: a cough or a door is not part of it
