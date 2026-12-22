@@ -218,3 +218,14 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
   `location`, `group`, `keep` = minimum, default 1; `amount` = how many there are now). Units, locations and groups are
   found by name; a unit that doesn't exist yet is made. A staple whose name already exists is just set to `amount`, and
   `add` only matches names exactly (so "Oat milk" never lands on Milk). The response lists them in `new_staples`.
+
+## Web answers, research and the changelog (2026.7.0-penny.37)
+
+- `penny/research.py` + `research_logic.py`: service `view_assist.penny_research` (search, start, list, read, opened, retry,
+  delete), `sensor.penny_research` (running and unread, for the dashboard) and event `penny_research` when one is done.
+  Firecrawl searches and reads the pages; an AI Task without any tools plans the searches and writes the report
+  (`ai_task.penny_research` if it exists, else `ai_task.claude_ai_task`). The key is only in
+  `/config/view_assist/penny_research.yaml` on the Pi. The last 200 are kept; a run cut off by a restart starts again once.
+- `penny/changes.py`: action `log` (every request, plus John's commits on the public Penny repositories from GitHub, cached
+  for 10 minutes) and `sensor.penny_changes` (requests still open). 200 requests are kept instead of 30.
+- Tests: `penny/tests/test_research.py`, same setup as `test_changes.py`.

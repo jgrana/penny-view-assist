@@ -442,7 +442,7 @@ penny_change:
       required: true
       selector:
         select:
-          options: ["draft", "send", "status"]
+          options: ["draft", "send", "status", "log"]
     request:
       name: "Request"
       description: "For draft: what to change, in plain words."
@@ -454,6 +454,34 @@ penny_change:
       description: "For send: the id that draft returned."
       selector:
         text:
+penny_research:
+  name: "Penny: web answers and research"
+  description: "search: a few web results for a quick answer. start: research a question in the background. list, read, opened, retry, delete: past research."
+  fields:
+    action:
+      required: true
+      selector: { select: { options: [search, start, list, read, opened, retry, delete] } }
+    query:
+      description: "search: what to look up"
+      selector: { text: }
+    recent:
+      description: "search: only the last week"
+      selector: { boolean: }
+    question:
+      description: "start: the question to research"
+      selector: { text: { multiline: true } }
+    who:
+      description: "start: who asked"
+      selector: { text: }
+    home:
+      description: "start: town, for questions where it matters"
+      selector: { text: }
+    id:
+      selector: { text: }
+    topic:
+      description: "read: words from the title, when there is no id"
+      selector: { text: }
+
 penny_voice:
   name: "Penny voices"
   description: "Whose voices Penny knows (status), how well they can be told apart (calibrate), or delete one (forget)."

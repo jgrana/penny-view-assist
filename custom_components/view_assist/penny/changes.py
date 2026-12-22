@@ -9,6 +9,8 @@ Service `view_assist.penny_change` (returns a response):
     action: send   -> id: the draft. Starts the cloud task. Refused unless the person has said
                       something new since the draft, so Penny has to read it back and hear a yes.
     action: status -> the latest requests and where they stand.
+    action: log    -> for the wall's What's new screen: every request, plus the changelog read from
+                      GitHub (John's commits on the public Penny repositories, kept for 10 minutes).
 
 draft and send only work from a conversation with Penny (voice or typed), because the check
 reads that conversation. The Claude app's Home Assistant connector can only ask for status.
@@ -17,6 +19,8 @@ Progress comes from GitHub's public API: the task writes "Penny-Request: <id>" i
 request, and while a request is open we look for it every few minutes. Every step fires the
 event `penny_change` (status started | ready | merged | closed | no_pr); the automation in
 penny-ai ha/penny_changes.yaml turns those into notifications.
+
+`sensor.penny_changes`: state = requests still open; attribute `open` lists them for the dashboard.
 
 The task's address and token live in /config/view_assist/penny_changes.yaml (created empty on
 first start, typed in by John, read on every send, never logged).
@@ -67,7 +71,17 @@ DRAFT_TTL = timedelta(minutes=10)
 WAIT_FOR_PR = timedelta(hours=24)  # then say that no pull request turned up
 WAIT_FOR_MERGE = timedelta(days=14)
 PER_DAY = 5
-KEEP = 30
+KEEP = 200
+SENSOR = "sensor.penny_changes"
+# What's new: the public repositories, with the name the family sees.
+LOG_REPOS = {
+    "jgrana/penny-beacon": "Wall screen",
+    "jgrana/penny-view-assist": "Penny",
+    "jgrana/penny-kiosk": "Screen and voice apps",
+    "jgrana/penny-intercom": "Front door",
+}
+LOG_AUTHOR = "jonathan.grana@gmail.com"  # leaves out the original projects' own commits
+LOG_TTL = timedelta(minutes=10)
 MAX_REQUEST = 2000
 NO = re.compile(r"^\s*(no|nope|nah|don'?t|do not|stop|cancel|never ?mind|wait|forget it)\b", re.I)
 
@@ -119,6 +133,28 @@ def pr_state(pr: dict[str, Any]) -> str:
     return "closed" if pr.get("state") == "closed" else "ready"
 
 
+def tidy_title(message: str) -> tuple[str, str]:
+    """(version, words) from a commit's first line: "Penny 1.74.0-penny.31: the ..." -> ("penny.31", "The ...")."""
+    line = (message or "").strip().split("\n")[0].strip()
+    found = re.search(r"\bpenny\.\d+", line)
+    line = re.sub(r"^Penny [\d.]+-penny\.\d+:\s*", "", line)
+    line = re.sub(r"\s*\([\d.]+-penny\.\d+\)$", "", line)
+    line = re.sub(r"^(?:fix|feat|chore|docs|refactor)(?:\([^)]*\))?!?:\s*", "", line)
+    return (found[0] if found else ""), line[:1].upper() + line[1:]
+
+
+def log_rows(repo: str, commits: list[dict[str, Any]]) -> list[dict[str, str]]:
+    rows = []
+    for c in commits:
+        if len(c.get("parents") or []) > 1:
+            continue  # merges say nothing new
+        version, title = tidy_title((c.get("commit") or {}).get("message") or "")
+        rows.append({"repo": repo, "app": LOG_REPOS[repo], "version": version, "title": title,
+                     "at": ((c.get("commit") or {}).get("author") or {}).get("date") or "",
+                     "sha": str(c.get("sha") or "")[:7], "url": c.get("html_url") or ""})
+    return rows
+
+
 def _age(when: str) -> timedelta:
     parsed = dt_util.parse_datetime(when)
     return dt_util.utcnow() - parsed if parsed else timedelta(days=999)
@@ -132,13 +168,24 @@ class Changes:
         self.store: Store = Store(hass, 1, f"{DOMAIN}.penny_changes", private=True)
         self.requests: list[dict[str, Any]] = []
         self.drafts: dict[str, dict[str, Any]] = {}
+        self.log_cache: dict[str, tuple[str, list[dict[str, str]]]] = {}
 
     async def load(self) -> None:
         self.requests = (await self.store.async_load() or {}).get("requests", [])
+        self.publish()
 
     async def save(self) -> None:
         self.requests = self.requests[-KEEP:]
         await self.store.async_save({"requests": self.requests})
+        self.publish()
+
+    @callback
+    def publish(self) -> None:
+        open_ = [r for r in self.requests if r["status"] in ("started", "ready")]
+        self.hass.states.async_set(SENSOR, str(len(open_)), {
+            "friendly_name": "Penny: change requests", "icon": "mdi:pencil-ruler-outline",
+            "open": [{"id": r["id"], "request": r["request"][:120], "status": r["status"], "at": r["at"]} for r in open_],
+        })
 
     def _fire(self, req: dict[str, Any], status: str, **extra: Any) -> None:
         self.hass.bus.async_fire(EVENT, {"status": status, "id": req["id"], "request": req["request"],
@@ -225,6 +272,25 @@ class Changes:
             resp.raise_for_status()
             return await resp.json()
 
+    async def log(self) -> dict[str, Any]:
+        """Every request, and what changed lately according to GitHub."""
+        rows: list[dict[str, str]] = []
+        missing = []
+        for repo in LOG_REPOS:
+            when, cached = self.log_cache.get(repo, ("", []))
+            if not when or _age(when) >= LOG_TTL:
+                try:
+                    cached = log_rows(repo, await self._github(f"{repo}/commits?author={LOG_AUTHOR}&per_page=60"))
+                    self.log_cache[repo] = (dt_util.utcnow().isoformat(), cached)
+                except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+                    _LOGGER.debug("Penny changes: no changelog from %s: %s", repo, err)
+                    missing.append(LOG_REPOS[repo])  # show the last one we had
+            rows += cached
+        rows.sort(key=lambda r: r["at"], reverse=True)
+        return {"changes": rows[:120], "missing": missing, "requests": [
+            {"id": r["id"], "request": r["request"], "at": r["at"], "status": r["status"],
+             "pull_requests": list(r["prs"].values())} for r in reversed(self.requests)]}
+
     async def poll(self) -> None:
         """Look for new pull requests and for ones that were merged or closed."""
         open_ = [r for r in self.requests if r["status"] in ("started", "ready")]
@@ -287,6 +353,8 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
         action = call.data["action"]
         if action == "status":
             return changes.status()
+        if action == "log":
+            return await changes.log()
         from homeassistant.components.conversation.chat_log import current_chat_log  # noqa: PLC0415
 
         log = current_chat_log.get()
@@ -301,7 +369,7 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
         SERVICE,
         handle,
         schema=vol.Schema({
-            vol.Required("action"): vol.In(("draft", "send", "status")),
+            vol.Required("action"): vol.In(("draft", "send", "status", "log")),
             vol.Optional("request"): cv.string,
             vol.Optional("id"): cv.string,
         }),
@@ -312,5 +380,6 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
     def cleanup() -> None:
         hass.data.pop(key, None)
         hass.services.async_remove(DOMAIN, SERVICE)
+        hass.states.async_remove(SENSOR)
 
     entry.async_on_unload(cleanup)
