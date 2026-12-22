@@ -175,3 +175,19 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
 - Every `custom:penny-*` card uses Penny Beacon's dark navy colors (they were cream and white, from the old light Beacon).
 - `dressPopup()` in `PennyBase` colors the Browser Mod popup around the card (`POPUP_VARS`), so it matches whether
   `script.penny_popup` or a tap on the wall opened it. penny-ai's `script.penny_popup` sets the same colors.
+
+## Who is speaking (2026.7.0-penny.33)
+
+- `penny/voice.py`, `stt.py` (`stt.penny`) and `conversation.py` (`conversation.penny`): the Penny pipeline uses these two
+  in place of Home Assistant Cloud speech-to-text and Claude. They pass everything on to those, and also send the audio
+  to the **Penny Voice ID** app (penny-kiosk `penny_voice_id`), so Claude is told "The person speaking now is John".
+  If the app is missing or slow (over 1 s after the words are known), requests work as before, without a name.
+- `sensor.penny_speaker` holds the name for 30 s (attributes `person`, `tasks`, `calendar`), for automations that answer
+  without Claude ("what's on my task list" in penny-ai `ha/penny_screen.yaml`).
+- "Hey Penny, learn my voice" records ten sentences. While it runs, what is said is only a sample ("Voice sample" in the
+  chat log), never a command. A voice that is already known can't be recorded over by voice.
+- Service `view_assist.penny_voice` (status | calibrate | forget). People: `/config/view_assist/penny_voice.yaml`.
+- Not a lock: a recording can fool it. Nothing may be unlocked or approved because of who seems to be speaking.
+- Fixed: the first question of every conversation was missing from the conversation log and the answer bubble, because
+  Home Assistant sends it with the "created" event. The log now also has who asked (`speaker`).
+- Tests: `penny/tests/test_voice.py` runs Home Assistant's real voice pipeline.

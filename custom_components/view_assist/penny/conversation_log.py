@@ -30,6 +30,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from .voice import CURRENT as VOICE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,6 +113,8 @@ def summarize(rows: list[dict[str, Any]], problems_only: bool = False, limit: in
             turn = {"role": role, "ts": r.get("ts")}
             if r.get("text"):
                 turn["text"] = r["text"]
+            if r.get("speaker"):
+                turn["speaker"] = r["speaker"]
             if r.get("tool_calls"):
                 turn["tools"] = r["tool_calls"]
             if role == "tool_result":
@@ -206,10 +209,16 @@ def async_setup(hass: HomeAssistant, entry: Any) -> None:
     def on_chat_log(conversation_id: str, event_type: Any, data: dict[str, Any]) -> None:
         if event_type == ChatLogEventType.CREATED:
             latest["cid"] = conversation_id
+            # The first question comes with the new chat log, not as an event of its own.
+            for first in (data.get("chat_log") or {}).get("content") or []:
+                if first.get("role") == "user":
+                    on_content(conversation_id, first)
             return
-        if event_type != ChatLogEventType.CONTENT_ADDED:
-            return
-        content = data.get("content") or {}
+        if event_type == ChatLogEventType.CONTENT_ADDED:
+            on_content(conversation_id, data.get("content") or {})
+
+    @callback
+    def on_content(conversation_id: str, content: dict[str, Any]) -> None:
         role = content.get("role")
         if role == "system":
             return
@@ -220,6 +229,8 @@ def async_setup(hass: HomeAssistant, entry: Any) -> None:
         line: dict[str, Any] = {"cid": conversation_id, "role": role, "agent": content.get("agent_id")}
         if content.get("content"):
             line["text"] = _clip(content["content"])
+        if role == "user" and (run := VOICE.get()):
+            line["speaker"] = run.person.id if run.person else "unknown"
         if content.get("tool_calls"):
             line["tool_calls"] = [
                 {"name": getattr(t, "tool_name", None) or (t.get("tool_name") if isinstance(t, dict) else None),

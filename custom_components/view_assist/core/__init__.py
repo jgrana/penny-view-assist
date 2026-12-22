@@ -41,6 +41,9 @@ LOAD_MODULES = [
 ]
 
 
+PENNY_PLATFORMS = [Platform.CALENDAR, Platform.NUMBER, Platform.STT, Platform.CONVERSATION]
+
+
 class CoreManager:
     """Class to manage core functions."""
 
@@ -66,9 +69,9 @@ class CoreManager:
                 self.config, [Platform.UPDATE]
             )
 
-        # Penny: "busy" calendars (calendar.py) and the wall brightness slider (number.py)
+        # Penny: "busy" calendars, the wall brightness slider, and who is speaking (stt.py, conversation.py)
         await self.hass.config_entries.async_forward_entry_setups(
-            self.config, [Platform.CALENDAR, Platform.NUMBER]
+            self.config, PENNY_PLATFORMS
         )
 
         # Reload any running device config entries to pick up core changes
@@ -101,7 +104,7 @@ class CoreManager:
             await hass.config_entries.async_unload_platforms(config, [Platform.UPDATE])
 
         await hass.config_entries.async_unload_platforms(
-            config, [Platform.CALENDAR, Platform.NUMBER]
+            config, PENNY_PLATFORMS
         )
 
         unloader_tasks = set()

@@ -454,3 +454,18 @@ penny_change:
       description: "For send: the id that draft returned."
       selector:
         text:
+penny_voice:
+  name: "Penny voices"
+  description: "Whose voices Penny knows (status), how well they can be told apart (calibrate), or delete one (forget)."
+  fields:
+    action:
+      name: "Action"
+      required: true
+      selector:
+        select:
+          options: [status, calibrate, forget]
+    person:
+      name: "Person"
+      description: "For forget: the person's id, for example john"
+      selector:
+        text:

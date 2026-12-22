@@ -17,6 +17,7 @@ from .penny import changes as penny_changes
 from .penny import conversation_log as penny_conversation_log
 from .penny import pantry as penny_pantry
 from .penny import camera_relay as penny_camera_relay
+from .penny import voice as penny_voice
 from .penny import wall_panel as penny_wall_panel
 from .migration import async_migrate_view_assist_config_entry
 from .typed import VAConfigEntry, VAType
@@ -75,6 +76,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         penny_pantry.async_setup(hass, entry)
         # Penny: spoken change requests become pull requests (view_assist.penny_change)
         await penny_changes.async_setup(hass, entry)
+        # Penny: who is speaking (sensor.penny_speaker, view_assist.penny_voice)
+        await penny_voice.async_setup(hass, entry)
         # Penny: let go2rtc relay Nest cameras to the wall (old camera/web_rtc_offer command)
         penny_camera_relay.async_setup(hass)
         # Penny: the wall's home page, panel /penny

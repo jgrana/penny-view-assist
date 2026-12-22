@@ -1,0 +1,404 @@
+"""Tests for penny/voice.py, stt.py and conversation.py: Home Assistant's real voice pipeline, end to end.
+
+    pip install homeassistant pytest pytest-asyncio hassil home-assistant-intents gazetteer-matcher \
+        mutagen pymicro-vad pyspeex-noise aiohttp   # Python 3.14
+    pytest -c penny/tests/pytest.ini penny/tests
+
+Faked: the speech-to-text service, the LLM agent and the Penny Voice ID app. In the audio of these tests the
+first byte says who is speaking.
+"""
+
+import asyncio
+import enum
+import importlib.util
+import json
+import logging
+import sys
+import types
+from pathlib import Path
+
+import aiohttp
+import pytest
+from aiohttp import web
+from homeassistant import bootstrap, loader
+from homeassistant.components import conversation, stt
+from homeassistant.config_entries import ConfigEntries
+from homeassistant.core import Context, CoreState, HomeAssistant, callback
+from homeassistant.helpers import intent
+from homeassistant.setup import async_setup_component
+
+ROOT = Path(__file__).parents[2] / "custom_components" / "view_assist"
+
+
+def _load():
+    """Load the modules without View Assist's own (much larger) package setup."""
+    for name, path in (("pv", ROOT), ("pv.penny", ROOT / "penny")):
+        pkg = types.ModuleType(name)
+        pkg.__path__ = [str(path)]
+        sys.modules[name] = pkg
+    const, typed = types.ModuleType("pv.const"), types.ModuleType("pv.typed")
+    const.DOMAIN = "view_assist"
+    typed.VAConfigEntry = object
+    typed.VAType = enum.StrEnum("VAType", {"MASTER_CONFIG": "master_config"})
+    sys.modules |= {"pv.const": const, "pv.typed": typed}
+    mods = []
+    for name, file in (("pv.penny.voice", "penny/voice.py"), ("pv.stt", "stt.py"), ("pv.conversation", "conversation.py"),
+                       ("pv.penny.conversation_log", "penny/conversation_log.py"), ("pv.penny.answers", "penny/answers.py")):
+        spec = importlib.util.spec_from_file_location(name, ROOT / file)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        mods.append(mod)
+    return mods
+
+
+voice, penny_stt, penny_conversation, conversation_log, answers = _load()
+
+JOHN, STEPH, GUEST, SHORT, LIKE_JOHN = b"J", b"S", b"G", b"x", b"j"
+
+
+class FakeApp:
+    """The Penny Voice ID app: same addresses and answers, no voice model."""
+
+    def __init__(self):
+        self.samples, self.delay, self.broken, self.asked = {}, 0, False, 0
+
+    async def start(self):
+        app = web.Application(client_max_size=10**7)
+        app.router.add_get("/api/info", self.info)
+        app.router.add_post("/api/identify", self.identify)
+        app.router.add_put("/api/speakers/{id}", self.put)
+        app.router.add_post("/api/speakers/{id}/samples", self.add)
+        app.router.add_delete("/api/speakers/{id}", self.delete)
+        self.runner = web.AppRunner(app)
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", 0)
+        await site.start()
+        self.url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+
+    async def _who(self, request):
+        await asyncio.sleep(self.delay)
+        if self.broken:
+            raise web.HTTPInternalServerError(text="broken")
+        body = await request.read()
+        assert body[:4] == b"RIFF" and body[8:12] == b"WAVE"
+        return body[44:45]
+
+    async def info(self, _):
+        return web.json_response({"speakers": [{"id": k, "samples": n} for k, n in self.samples.items()]})
+
+    async def identify(self, request):
+        self.asked += 1
+        who = await self._who(request)
+        if who == SHORT:
+            return web.json_response({"speaker": None, "speaker_reason": "too short", "speech_seconds": 0.4})
+        best = {JOHN: "john", LIKE_JOHN: "john", STEPH: "steph", GUEST: "steph"}[who]
+        scores = {"john": 0.1, "steph": 0.1, best: 0.8 if who in (JOHN, STEPH) else 0.3}
+        known = who in (JOHN, STEPH)
+        return web.json_response({"speaker": best if known else None, "speaker_score": scores[best], "speaker_scores": scores,
+                                  "speaker_reason": "match" if known else "below threshold", "speech_seconds": 2.0})
+
+    async def put(self, request):
+        self.samples.setdefault(request.match_info["id"], 0)
+        return web.json_response({})
+
+    async def add(self, request):
+        pid, who = request.match_info["id"], await self._who(request)
+        reason = "too short" if who == SHORT else "sounds different" if who == GUEST else None
+        if reason is None:
+            self.samples[pid] += 1
+        return web.json_response({"added": reason is None, "reason": reason, "samples": self.samples[pid], "speech_seconds": 2.0})
+
+    async def delete(self, request):
+        self.samples.pop(request.match_info["id"], None)
+        return web.json_response({"deleted": request.match_info["id"]})
+
+
+class Cloud(stt.SpeechToTextEntity):
+    """Stands in for Home Assistant Cloud: returns `words` once it has heard everything."""
+
+    _attr_name, _attr_unique_id = "Cloud", "cloud"
+    supported_languages = ["en-US"]
+    supported_formats, supported_codecs = [stt.AudioFormats.WAV], [stt.AudioCodecs.PCM]
+    supported_bit_rates = [stt.AudioBitRates.BITRATE_16]
+    supported_sample_rates = [stt.AudioSampleRates.SAMPLERATE_16000]
+    supported_channels = [stt.AudioChannels.CHANNEL_MONO]
+    words, early = "", False
+
+    async def async_process_audio_stream(self, metadata, stream):
+        self.heard = b""
+        async for chunk in stream:
+            self.heard += chunk
+            if self.early and len(self.heard) > 16000:
+                break  # finds the end of speech itself
+        if isinstance(self.words, Exception):
+            raise self.words
+        return stt.SpeechResult(self.words, stt.SpeechResultState.SUCCESS)
+
+
+class Claude(conversation.ConversationEntity):
+    """Stands in for the LLM agent: remembers what it was told, answers through the chat log."""
+
+    _attr_name, _attr_unique_id = "Claude", "claude"
+    supported_languages = "*"
+    _attr_supports_streaming = True
+
+    def __init__(self):
+        self.told = []
+
+    async def _async_handle_message(self, user_input, chat_log):
+        self.told.append((user_input.text, user_input.extra_system_prompt))
+        chat_log.async_add_assistant_content_without_tools(
+            conversation.AssistantContent(agent_id=self.entity_id, content=f"answer to {user_input.text}"))
+        response = intent.IntentResponse(language=user_input.language)
+        response.async_set_speech(f"answer to {user_input.text}")
+        return conversation.ConversationResult(response=response, conversation_id=chat_log.conversation_id)
+
+
+class Entry:
+    def __init__(self):
+        self.unload, self.data = [], {"type": "master_config"}
+
+    def async_on_unload(self, func):
+        self.unload.append(func)
+
+
+async def make_house(tmp_path, app_url):
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    hass.config_entries = ConfigEntries(hass, {})
+    await bootstrap.async_load_base_functionality(hass)
+    hass.set_state(CoreState.running)
+    hass.config.skip_pip = True
+    hass.config.components |= {"ffmpeg", "http"}  # what text-to-speech and the web pages would need
+    hass.http = types.SimpleNamespace(register_view=lambda *_: None, async_register_static_paths=None)
+    conf = voice.DEFAULT_CONFIG.replace("http://e3156172-penny-voice-id:10351", app_url)
+    path = tmp_path / voice.CONFIG_FILE
+    path.parent.mkdir(parents=True)
+    path.write_text(conf.replace("stt.home_assistant_link", "stt.cloud").replace("conversation.claude_conversation", "conversation.claude"))
+    for part in ("homeassistant", "conversation", "stt", "assist_pipeline"):
+        assert await async_setup_component(hass, part, {}), part
+    hass.entry = Entry()
+    web_client = aiohttp.ClientSession()  # Home Assistant's shared one needs its network set up
+    voice.async_get_clientsession = lambda _hass: web_client
+    hass.web_client = web_client
+    house = types.SimpleNamespace(hass=hass, cloud=Cloud(), claude=Claude(), cid=None)
+    add = lambda part, items: hass.data[part].async_add_entities(items)  # noqa: E731
+    await add("stt", [house.cloud])
+    await add("conversation", [house.claude])
+    await penny_stt.async_setup_entry(hass, hass.entry, lambda e: hass.async_create_task(add("stt", e)))
+    await penny_conversation.async_setup_entry(hass, hass.entry, lambda e: hass.async_create_task(add("conversation", e)))
+    await voice.async_setup(hass, hass.entry)
+    conversation_log.async_setup(hass, hass.entry)
+    answers.async_setup(hass, hass.entry)
+    await hass.async_block_till_done()
+    house.voice = hass.data[voice.DATA]
+
+    async def say(words, who=JOHN, new=True, audio=None):
+        """One spoken request through the real pipeline; returns (what Penny said, keeps listening, words shown)."""
+        from homeassistant.components import assist_pipeline as ap
+        from homeassistant.components.assist_pipeline.pipeline import KEY_ASSIST_PIPELINE
+        from homeassistant.helpers import chat_session
+
+        house.cloud.words = words
+        pcm = audio if audio is not None else who + bytes(64000 - 1)
+        events = []
+
+        async def stream():
+            for i in range(0, len(pcm), 640):
+                yield pcm[i:i + 640]
+
+        store = hass.data[KEY_ASSIST_PIPELINE].pipeline_store
+        pipe = next((p for p in store.async_items() if p.name == "Penny"), None) or await store.async_create_item(dict(
+            name="Penny", language="en", conversation_engine="conversation.penny", conversation_language="en",
+            stt_engine="stt.penny", stt_language="en-US", tts_engine=None, tts_language=None, tts_voice=None,
+            wake_word_entity=None, wake_word_id=None, prefer_local_intents=True))
+        with chat_session.async_get_chat_session(hass, None if new else house.cid, context=Context()) as session:
+            house.cid = session.conversation_id
+        await ap.async_pipeline_from_audio_stream(
+            hass, context=Context(), event_callback=events.append,
+            stt_metadata=stt.SpeechMetadata(language="en-US", format=stt.AudioFormats.WAV, codec=stt.AudioCodecs.PCM,
+                                            bit_rate=stt.AudioBitRates.BITRATE_16, sample_rate=stt.AudioSampleRates.SAMPLERATE_16000,
+                                            channel=stt.AudioChannels.CHANNEL_MONO),
+            stt_stream=stream(), pipeline_id=pipe.id, conversation_id=house.cid, device_id=None,
+            start_stage=ap.PipelineStage.STT, end_stage=ap.PipelineStage.INTENT,
+            audio_settings=ap.AudioSettings(is_vad_enabled=False))
+        house.events = {e.type: e.data for e in events}
+        if ap.PipelineEventType.ERROR in house.events:
+            return ("ERROR " + house.events[ap.PipelineEventType.ERROR]["code"], False, None)
+        out = house.events[ap.PipelineEventType.INTENT_END]["intent_output"]
+        return (out["response"]["speech"].get("plain", {}).get("speech"), out["continue_conversation"],
+                house.events[ap.PipelineEventType.STT_END]["stt_output"]["text"])
+
+    async def typed(words):
+        r = await conversation.async_converse(hass, words, None, Context(), agent_id="conversation.penny")
+        return r.response.speech["plain"]["speech"]
+
+    # Home Assistant handles every request in a task of its own
+    house.say = lambda *a, **kw: asyncio.create_task(say(*a, **kw))
+    house.typed = lambda words: asyncio.create_task(typed(words))
+    return house
+
+
+async def close_house(house):
+    for func in house.hass.entry.unload:
+        func()
+    await house.hass.web_client.close()
+    await house.hass.async_stop(force=True)
+
+
+@pytest.fixture
+async def app():
+    app = FakeApp()
+    await app.start()
+    yield app
+    await app.runner.cleanup()
+
+
+@pytest.fixture
+async def house(tmp_path, app):
+    house = await make_house(tmp_path, app.url)
+    yield house
+    await close_house(house)
+
+
+def sensor(house):
+    return house.hass.states.get(voice.SENSOR)
+
+
+async def test_claude_is_told_who_is_speaking(house):
+    assert (await house.say("what is on my list", JOHN))[0] == "answer to what is on my list"
+    text, told = house.claude.told[-1]
+    assert text == "what is on my list" and "is John, recognized" in told and "John's Tasks" in told and "Steph" not in told
+    assert sensor(house).state == "John" and sensor(house).attributes["tasks"] == "todo.john_tasks"
+    await house.say("what is on my list", STEPH)
+    assert "is Steph, recognized" in house.claude.told[-1][1] and "John" not in house.claude.told[-1][1]
+    await house.say("what is on my list", GUEST)
+    assert "was not recognized" in house.claude.told[-1][1] and "Steph" not in house.claude.told[-1][1]
+    assert sensor(house).state == "unknown" and sensor(house).attributes["tasks"] is None
+
+
+async def test_the_real_speech_service_gets_the_same_audio(house):
+    await house.say("hello there penny")
+    assert house.cloud.heard == JOHN + bytes(63999)
+
+
+async def test_short_replies_keep_the_speaker_within_a_conversation(house):
+    await house.say("what should we cook", JOHN)
+    await house.say("yes", SHORT, new=False)
+    assert "is John" in house.claude.told[-1][1]
+    await house.say("and for the weekend", LIKE_JOHN, new=False)
+    assert "is John" in house.claude.told[-1][1]
+    await house.say("what about my calendar then", GUEST, new=False)  # closest to Steph: not John any more
+    assert "was not recognized" in house.claude.told[-1][1]
+    await house.say("yes", SHORT)  # a new conversation starts from nothing
+    assert "was not recognized" in house.claude.told[-1][1]
+
+
+@pytest.mark.parametrize("trouble", ["broken", "slow", "gone"])
+async def test_requests_work_without_the_app(house, app, monkeypatch, trouble, caplog):
+    monkeypatch.setattr(voice, "ANSWER_WAIT", 0.2)
+    app.broken, app.delay = trouble == "broken", 1 if trouble == "slow" else 0
+    if trouble == "gone":
+        house.voice.app = "http://127.0.0.1:1"
+    assert await house.say("what is on my list") == ("answer to what is on my list", False, "what is on my list")
+    assert house.claude.told[-1][1] is None and sensor(house).state == "unknown"
+    assert "no answer from the app" in caplog.text
+    assert (await house.say("learn my voice, I'm John"))[0].startswith("Okay John" if trouble != "gone" else "Sorry, my voice")
+
+
+async def test_speech_service_that_stops_listening_early(house):
+    house.cloud.early = True
+    await house.say("what is on my list", STEPH)
+    assert "is Steph" in house.claude.told[-1][1]
+
+
+async def test_speech_errors_come_through(house):
+    assert (await house.say(""))[0] == "ERROR stt-no-text-recognized"
+    assert (await house.say(ValueError("cloud is down")))[0] == "ERROR stt-stream-failed"
+    house.voice.stt_entity = "stt.missing"
+    assert (await house.say("hello"))[0].startswith("ERROR stt")
+
+
+async def test_typed_requests_are_passed_on_as_they_are(house):
+    await house.say("hello penny how are you", JOHN)
+    assert await house.typed("what is on my list") == "answer to what is on my list"
+    assert house.claude.told[-1] == ("what is on my list", None)
+    assert "at the wall" in await house.typed("learn my voice")
+
+
+async def test_learning_a_voice(house, app):
+    n = len(house.claude.told)
+    said, more, _ = await house.say("learn my voice")
+    assert said == "Whose voice is this, John or Steph?" and more
+    said, more, _ = await house.say("umm", new=False)
+    assert said.startswith("Sorry, whose voice") and more
+    said, more, _ = await house.say("I'm Stephanie", new=False)
+    assert voice.SENTENCES[0] in said and more
+    # a command said now is a sample, not a command
+    said, more, shown = await house.say("turn off all the lights", STEPH, new=False)
+    assert said == f"Got it, 1 of 10. Now say: {voice.SENTENCES[1]}." and more and shown == voice.SAMPLE_TEXT
+    said, more, _ = await house.say("the kettle", SHORT, new=False)
+    assert "didn't hear enough" in said and voice.SENTENCES[1] in said and more
+    for i in range(2, 10):
+        said, more, _ = await house.say("words", STEPH, new=False)
+        assert said.startswith(f"Got it, {i} of 10") and more
+    said, more, _ = await house.say("words", GUEST, new=False)
+    assert "didn't sound like Steph" in said and more
+    assert await house.say("words", STEPH, new=False) == ("All done. I know your voice now, Steph.", False, voice.SAMPLE_TEXT)
+    assert app.samples == {"steph": 10} and len(house.claude.told) == n  # Claude saw none of it
+    said, more, _ = await house.say("learn Steph's voice", GUEST)
+    assert said.startswith("I already know Steph's voice") and not more
+    assert (await house.say("what is next", STEPH))[0] == "answer to what is next"
+
+
+async def test_stopping_and_resuming(house, app):
+    await house.say("learn my voice this is John")
+    await house.say("words", JOHN, new=False)
+    assert (await house.say("never mind", SHORT))[0] == "Okay, I'll stop there. I have 1 of 10 sentences for John."
+    assert (await house.say("what time is dinner"))[0] == "answer to what time is dinner"
+    said, more, _ = await house.say("Learn John's voice.")
+    assert "9 sentences" in said and voice.SENTENCES[1] in said and more
+    house.voice.learning.until = 0  # walked away
+    assert (await house.say("what time is dinner"))[0] == "answer to what time is dinner"
+    await house.say("learn my voice i'm john")
+    for _ in range(2):
+        assert (await house.say("words", SHORT, new=False))[1]
+    assert not (await house.say("words", SHORT, new=False))[1] and house.voice.learning is None
+
+
+@pytest.mark.parametrize("words", ["record a voice memo", "can you remember the voice actor", "remember my birthday", "remember her voice lesson"])
+async def test_other_requests_are_not_mistaken_for_learning(house, words):
+    assert (await house.say(words))[0] == f"answer to {words}"
+
+
+async def test_status_and_forget(house, app):
+    app.samples["john"] = 10
+    await house.say("a secret question", JOHN)
+    ask = lambda **d: house.hass.services.async_call("view_assist", "penny_voice", d, blocking=True, return_response=True)  # noqa: E731
+    status = await ask(action="status")
+    assert status["app"]["speakers"] == [{"id": "john", "samples": 10}]
+    assert status["recent"][-1]["person"] == "john" and "secret" not in json.dumps(status)
+    assert await ask(action="forget", person="john") == {"deleted": "john"} and app.samples == {}
+    with pytest.raises(Exception, match="person"):
+        await ask(action="forget", person="nobody")
+
+
+async def test_sensor_forgets(house, monkeypatch):
+    monkeypatch.setattr(voice, "SENSOR_SECONDS", 0.05)
+    await house.say("hello there penny", JOHN)
+    assert sensor(house).state == "John"
+    await asyncio.sleep(0.2)
+    assert sensor(house).state == "unknown"
+
+
+async def test_log_has_every_question_and_who_asked(house, tmp_path):
+    await house.say("first question here", JOHN)
+    await house.say("second question here", GUEST, new=False)
+    await house.typed("typed question")
+    await house.hass.async_block_till_done()
+    rows = conversation_log._read(tmp_path / "penny" / "conversations", 2)
+    asked = [(r["text"], r.get("speaker")) for r in rows if r["role"] == "user"]
+    assert asked == [("first question here", "john"), ("second question here", "unknown"), ("typed question", None)]
+    turns = conversation_log.summarize(rows)["conversations"][0]["turns"]
+    assert [t["role"] for t in turns] == ["user", "assistant", "user", "assistant"] and turns[0]["speaker"] == "john"

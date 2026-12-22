@@ -85,6 +85,12 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
         if event_type == ChatLogEventType.DELETED:
             questions.pop(conversation_id, None)
             return
+        if event_type == ChatLogEventType.CREATED:
+            # The first question comes with the new chat log, not as an event of its own.
+            for first in (data.get("chat_log") or {}).get("content") or []:
+                if first.get("role") == "user" and first.get("content"):
+                    questions[conversation_id] = str(first["content"])
+            return
         if event_type != ChatLogEventType.CONTENT_ADDED:
             return
         content = data.get("content") or {}
