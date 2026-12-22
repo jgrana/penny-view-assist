@@ -4,6 +4,8 @@ Each busy calendar mirrors one or more other calendars and replaces every title
 with "Busy", so work meetings can show on the family wall without details.
 Configured in config/view_assist/penny_busy.yaml (created with defaults on first
 start). Only the View Assist master entry sets these up.
+
+Also "Dog walks": the dog walker's schedule from Sniffr (penny/walks.py), read-only.
 """
 
 from __future__ import annotations
@@ -18,9 +20,11 @@ import yaml
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.const import CONF_TYPE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util, slugify
 
+from .penny import walks as penny_walks
 from .typed import VAConfigEntry, VAType
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,6 +62,89 @@ async def async_setup_entry(
         return
     configs = await hass.async_add_executor_job(_load_config, Path(hass.config.path(CONFIG_FILE)))
     async_add_entities([PennyBusyCalendar(hass, c) for c in configs], update_before_add=True)
+    async_add_entities([PennyWalksCalendar(hass)])
+
+
+class PennyWalksCalendar(CalendarEntity):
+    """The dog's walks from Sniffr. Off (no events) until someone has typed in their sign-in."""
+
+    _attr_has_entity_name = False
+    _attr_icon = "mdi:dog-side"
+    _attr_name = "Dog walks"
+    _attr_unique_id = "penny_dog_walks"
+    REFRESH = dt.timedelta(minutes=20)
+    KEEP = dt.timedelta(hours=24)  # old answers are better than none, for a day
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self._path = Path(hass.config.path(penny_walks.CONFIG_FILE))
+        self._config: dict[str, str] | None = None
+        self._client: penny_walks.Sniffr | None = None
+        self._walks: list[penny_walks.Walk] = []
+        self._status = "not set up"
+        self._asked: dt.datetime | None = None
+        self._read: dt.datetime | None = None
+
+    async def async_added_to_hass(self) -> None:
+        # In the background: a slow or missing Sniffr must not hold up Home Assistant's start.
+        self.async_schedule_update_ha_state(force_refresh=True)
+
+    @property
+    def event(self) -> CalendarEvent | None:
+        now = dt_util.now()
+        return next((e for e in self._events() if e.end_datetime_local > now), None)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"status": self._status, "last_read": self._read.isoformat() if self._read else None}
+
+    async def async_update(self) -> None:
+        now = dt_util.now()
+        config = await self.hass.async_add_executor_job(penny_walks.load_config, self._path)
+        if config != self._config:
+            self._config, self._client, self._asked = config, None, None
+            if config["email"] and config["password"]:
+                # Its own session: no cookies shared with the rest of Home Assistant.
+                self._client = penny_walks.Sniffr(async_create_clientsession(self.hass), config["email"], config["password"], config["dog"])
+            else:
+                self._walks, self._status = [], "not set up"
+        if not self._client or (self._asked and now - self._asked < self.REFRESH):
+            return
+        self._asked = now
+        try:
+            self._walks = await self._client.walks(now.date())
+            self._status, self._read = "ok", now
+        except penny_walks.SniffrRefused:
+            _LOGGER.warning("Dog walks: Sniffr refused the email or password in %s", penny_walks.CONFIG_FILE)
+            self._client, self._walks, self._status = None, [], "sign-in refused"
+        except penny_walks.SniffrError as err:
+            _LOGGER.warning("Dog walks: Sniffr couldn't be read (%s)", err.args[0])
+            self._status = "not answering"
+        except (KeyError, TypeError, ValueError, AttributeError) as err:
+            _LOGGER.warning("Dog walks: Sniffr's answer has changed (%r)", err)
+            self._status = "answer not understood"
+        if self._status != "ok" and self._read and now - self._read > self.KEEP:
+            self._walks = []
+
+    def _events(self) -> list[CalendarEvent]:
+        name = self._client.dog_name if self._client else "Dog"
+        zone = dt_util.get_default_time_zone()
+        out = []
+        for w in self._walks:
+            start, end = (dt.datetime.combine(w.date, t, zone) for t in (w.start, w.end))
+            if end <= start:
+                end = start + dt.timedelta(minutes=w.minutes or 30)
+            facts = [f"{w.minutes} minute walk" if w.minutes else None, "Every week" if w.weekly else "One time",
+                     {"unconfirmed": "Still needs confirming in Sniffr", "done": "Done"}.get(w.state)]
+            out.append(CalendarEvent(
+                start=start, end=end, uid=w.uid, description=". ".join(f for f in facts if f),
+                summary=f"{name}’s walk" + (f" · {w.walker.split()[0]}" if w.walker else "") + (" (to confirm)" if w.state == "unconfirmed" else "")))
+        return sorted(out, key=lambda e: e.start_datetime_local)
+
+    async def async_get_events(
+        self, hass: HomeAssistant, start_date: dt.datetime, end_date: dt.datetime
+    ) -> list[CalendarEvent]:
+        return [e for e in self._events() if e.start_datetime_local < end_date and e.end_datetime_local > start_date]
 
 
 def _parse(value: str) -> dt.datetime | dt.date:

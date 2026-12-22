@@ -239,3 +239,14 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
 - `penny/changes.py`: action `log` (every request, plus John's commits on the public Penny repositories from GitHub, cached
   for 10 minutes) and `sensor.penny_changes` (requests still open). 200 requests are kept instead of 30.
 - Tests: `penny/tests/test_research.py`, same setup as `test_changes.py`.
+
+## Stop talking, and dog walks (2026.7.0-penny.42, penny_cards.js 0.16.0)
+
+- `penny/hush.py`: service `view_assist.penny_hush` cuts Penny off in any phase through the satellite app's local control
+  channel (`ws://127.0.0.1:6055/v2`, command `listening_stop`). The media player's stop only stops music. Tapping the corner
+  pill ("Tap to stop") or the answer bubble calls it. Saying "Stop" while she talks is built into the satellite.
+- `penny/walks.py` + `calendar.py`: read-only `calendar.dog_walks` from the dog walker's app, Sniffr. No public feed exists, so
+  it signs in as the customer and applies the same rules as Sniffr's Schedule page (weekly windows, moved, skipped and one-off
+  walks). Sign-in: `config/view_assist/penny_sniffr.yaml` (made on first start). Reads every 20 minutes. Attribute `status`:
+  not set up / ok / sign-in refused (stops until the file changes) / not answering / answer not understood.
+- Tests: `penny/tests/test_walks.py`.

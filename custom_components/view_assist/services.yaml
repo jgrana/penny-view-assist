@@ -502,3 +502,7 @@ penny_voice:
       description: "For wake_samples and wake_delete: one recording"
       selector:
         text:
+
+penny_hush:
+  name: "Penny: stop talking"
+  description: "Cut Penny off: a reply, an announcement, or while she listens or thinks. Ringing timers keep ringing."
