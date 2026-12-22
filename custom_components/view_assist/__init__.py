@@ -16,6 +16,7 @@ from .penny import answers as penny_answers
 from .penny import changes as penny_changes
 from .penny import conversation_log as penny_conversation_log
 from .penny import hush as penny_hush
+from .penny import memory as penny_memory
 from .penny import pantry as penny_pantry
 from .penny import recipes as penny_recipes
 from .penny import research as penny_research
@@ -75,6 +76,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         penny_answers.async_setup(hass, entry)
         # Penny: log every conversation for the weekly review (/config/penny/conversations)
         penny_conversation_log.async_setup(hass, entry)
+        # Penny: what she remembers about the family (sensor.penny_memory, view_assist.penny_memory)
+        await penny_memory.async_setup(hass, entry)
         # Penny: staples in Grocy for voice, the wall and Claude (sensor.penny_pantry)
         penny_pantry.async_setup(hass, entry)
         # Penny: the recipe book, notes, pantry-aware shopping, dinner ideas (view_assist.penny_recipes)

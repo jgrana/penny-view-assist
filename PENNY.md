@@ -257,3 +257,12 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
 `config/view_assist/penny_walks.yaml` (`copy_to`, empty = off). Copies carry a mark in their description; only marked events
 are changed or deleted. Penny Beacon hides marked events, since the wall already shows the walks themselves.
 `calendar.dog_walks` attribute `copy`: off / ok / not updated / not found.
+
+## Family memory (2026.7.0-penny.45)
+
+`penny/memory.py`: a list of lasting facts in Home Assistant's storage (`.storage/view_assist.penny_memory`), never in a repo.
+`conversation.py` adds the whole list, with the rules for keeping it, to every question. Service `view_assist.penny_memory`
+(list, add, change, remove, undo, review), sensor `sensor.penny_memory`. Voice: `script.penny_remember` and `penny_forget`
+(penny-ai `ha/penny_memory.yaml`). Every night at 3:40 Claude reads what recognized voices said since the last review and adds
+or corrects lasting facts: at most six, each needs words that were really said, never deletes, skips unknown voices. Codes,
+passwords and card numbers are refused. Changes can be undone for 30 days. Tests: `penny/tests/test_memory.py`.

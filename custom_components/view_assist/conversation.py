@@ -1,7 +1,7 @@
 """Penny's conversation agent: Claude, told who is speaking (penny/voice.py).
 
-It adds one line to the instructions of a spoken request and passes everything on to the configured agent.
-Typed requests are passed on as they are. It also answers "learn my voice" itself.
+It adds what Penny remembers about the family (penny/memory.py) and, for a spoken request, one line about who is
+speaking, and passes everything on to the configured agent. It also answers "learn my voice" itself.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .penny import memory as penny_memory
 from .penny.voice import CURRENT, PennyVoice, async_get_voice
 from .typed import VAConfigEntry, VAType
 
@@ -69,6 +70,8 @@ class PennyAgent(conversation.ConversationEntity):
                 continue_conversation=reply[1],
             )
         prompt = user_input.extra_system_prompt
+        if known := penny_memory.prompt_for(self.hass):
+            prompt = f"{prompt}\n{known}" if prompt else known
         if run is not None and (line := self._voice.line_for(run, user_input.conversation_id)):
             prompt = f"{prompt}\n{line}" if prompt else line
         return await conversation.async_converse(

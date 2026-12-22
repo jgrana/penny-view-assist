@@ -506,3 +506,23 @@ penny_voice:
 penny_hush:
   name: "Penny: stop talking"
   description: "Cut Penny off: a reply, an announcement, or while she listens or thinks. Ringing timers keep ringing."
+
+penny_memory:
+  name: "Penny: what she remembers"
+  description: "Lasting facts about the family. list, add, change, remove, undo (a log entry), review (what the nightly run does)."
+  fields:
+    action:
+      required: true
+      selector: { select: { options: [list, add, change, remove, undo, review] } }
+    text:
+      description: "add, change: one short sentence"
+      selector: { text: }
+    about:
+      description: "add, change: who or what it is about"
+      selector: { text: }
+    id:
+      description: "change, remove: the fact; undo: the log entry"
+      selector: { text: }
+    who:
+      description: "who said it"
+      selector: { text: }
