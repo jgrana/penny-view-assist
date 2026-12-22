@@ -54,7 +54,7 @@ JSMODULES = [
     {
         "name": "Penny Cards",
         "filename": "penny_cards.js",
-        "version": "0.12.4",
+        "version": "0.13.0",
     },
 ]
 # mins between checks for updated versions of dashboard and views

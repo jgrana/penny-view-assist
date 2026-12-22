@@ -169,3 +169,9 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
   `penny_cards.js` pick them (weather card; asleep on timer and camera cards while `schedule.penny_night` is on).
 - She sleeps, dim and still, under the night clock. Ticking a list item makes her happy; a failed unlock or recipe, sorry.
 - Fixed: on the timer card Penny lay on her side (the ring's `svg` rotation also hit her).
+
+## Navy popups (2026.7.0-penny.32, penny_cards.js 0.13.0)
+
+- Every `custom:penny-*` card uses Penny Beacon's dark navy colors (they were cream and white, from the old light Beacon).
+- `dressPopup()` in `PennyBase` colors the Browser Mod popup around the card (`POPUP_VARS`), so it matches whether
+  `script.penny_popup` or a tap on the wall opened it. penny-ai's `script.penny_popup` sets the same colors.
