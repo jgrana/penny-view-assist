@@ -37,10 +37,12 @@ class Firecrawl:
     """Answers every search with pages named after the query."""
 
     def __init__(self):
-        self.calls, self.status = [], 200
+        self.calls, self.status, self.scrape_status = [], 200, 200
 
     def post(self, url, **kw):
         self.calls.append((url, kw))
+        if url.endswith("/scrape"):
+            return self.page(kw["json"]["url"])
         q, n, status = kw["json"]["query"], kw["json"]["limit"], self.status
         text = f"Facts about {q}. " * 20
 
@@ -56,6 +58,26 @@ class Firecrawl:
                 return {"success": True, "data": {"web": [
                     {"url": f"https://site{i}.example/{q.replace(' ', '-')}", "title": f"{q} {i}", "description": text, "markdown": text}
                     for i in range(n)]}}
+
+        return Resp()
+
+
+    def page(self, url):
+        status = self.scrape_status
+
+        class Resp:
+            async def __aenter__(self):
+                if status == 0:
+                    raise TimeoutError
+                self.status = status
+                return self
+
+            async def __aexit__(self, *_):
+                return False
+
+            async def json(self, **_):
+                filler = "\n\n".join(f"About our history, part {i}. " * 5 for i in range(60))
+                return {"data": {"markdown": f"# Store\n{filler}\n\n## Store hours\n\nTuesday\n\n9 AM to 6 PM\n\n{filler}"}}
 
         return Resp()
 
@@ -134,7 +156,17 @@ async def test_the_key_stays_put(hass, setup, tmp_path, caplog):  # noqa: F811
 async def test_quick_answers(hass, setup):  # noqa: F811
     r = await call(hass, action="search", query="hardware store hours", recent=True)
     assert len(r["results"]) == 5 and setup.calls[0][1]["json"]["tbs"] == "qdr:w"
-    assert "scrapeOptions" not in setup.calls[0][1]["json"]
+    assert "scrapeOptions" not in setup.calls[0][1]["json"] and r["now"]
+    assert [bool(x.get("page")) for x in r["results"]] == [True] * 3 + [False] * 2
+    page = r["results"][0]["page"]
+    assert "Store hours\nTuesday\n9 AM to 6 PM" in page and len(page) <= 1900
+
+
+@pytest.mark.parametrize("status", [0, 500])
+async def test_quick_answers_without_the_pages(hass, setup, status):  # noqa: F811
+    setup.scrape_status = status
+    r = await call(hass, action="search", query="hardware store hours")
+    assert len(r["results"]) == 5 and not any("page" in x for x in r["results"])
 
 
 @pytest.mark.parametrize(("status", "words"), [(401, "key is not right"), (402, "out of credits"), (500, "had a problem")])

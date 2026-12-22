@@ -40,6 +40,35 @@ def clean_page(text: str, limit: int = PAGE_CHARS) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
 
 
+def readable(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    return url.startswith(("https://", "http://")) and not any(host == h or host.endswith("." + h) for h in SKIP_HOSTS)
+
+
+COMMON = set("a an the of in on at to for and or is are was were be do does did what when where who which how "
+             "today now tonight tomorrow me my our it this that with from by".split())
+
+
+def relevant(text: str, query: str, limit: int = 1800) -> str:
+    """The parts of a page that match the question, in page order."""
+    text = clean_page(text, 60000)
+    if len(text) <= limit:
+        return text
+    want = {w for w in re.findall(r"[a-z0-9]+", query.lower()) if w not in COMMON}
+    lines = [ln[:600] for ln in text.split("\n") if ln.strip()]
+    scores = [len(want & set(re.findall(r"[a-z0-9]+", ln.lower()))) + (0.5 if re.search(r"\d", ln) else 0) for ln in lines]
+    # A heading is often the match and the facts are on the lines after it.
+    near = [s + max([scores[k] * 0.7 for k in range(max(0, i - 3), i)] or [0]) for i, s in enumerate(scores)]
+    picked: list[int] = []
+    used = 0
+    for i in sorted(range(len(lines)), key=lambda i: (-near[i], i)):
+        if near[i] < 1 or used + len(lines[i]) > limit:
+            continue
+        picked.append(i)
+        used += len(lines[i]) + 1
+    return "\n".join(lines[i] for i in sorted(picked)) or text[:limit]
+
+
 def add_pages(pages: list[dict[str, str]], results: list[dict[str, Any]], limit: int = MAX_PAGES) -> int:
     """Add search results we don't have yet. Returns how many were added."""
     seen = {_key(p["url"]) for p in pages}
@@ -47,9 +76,7 @@ def add_pages(pages: list[dict[str, str]], results: list[dict[str, Any]], limit:
     for r in results:
         url = str(r.get("url") or "")
         host = (urlsplit(url).hostname or "").removeprefix("www.")
-        if len(pages) >= limit or not url.startswith(("https://", "http://")) or _key(url) in seen:
-            continue
-        if any(host == h or host.endswith("." + h) for h in SKIP_HOSTS):
+        if len(pages) >= limit or not readable(url) or _key(url) in seen:
             continue
         text = clean_page(r.get("markdown") or r.get("description") or "")
         if len(text) < 80:

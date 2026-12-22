@@ -226,6 +226,8 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
   Firecrawl searches and reads the pages; an AI Task without any tools plans the searches and writes the report
   (`ai_task.penny_research` if it exists, else `ai_task.claude_ai_task`). The key is only in
   `/config/view_assist/penny_research.yaml` on the Pi. The last 200 are kept; a run cut off by a restart starts again once.
+  Quick answers (`search`, penny.38) also open the top three pages and return the parts that match the question; a page
+  that takes over 7 seconds is left out.
 - `penny/changes.py`: action `log` (every request, plus John's commits on the public Penny repositories from GitHub, cached
   for 10 minutes) and `sensor.penny_changes` (requests still open). 200 requests are kept instead of 30.
 - Tests: `penny/tests/test_research.py`, same setup as `test_changes.py`.
