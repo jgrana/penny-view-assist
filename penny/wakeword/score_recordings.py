@@ -7,19 +7,24 @@ A recording counts as heard when the mean of the last five scores passes the cut
 """
 
 import argparse
-import wave
+import math
 from pathlib import Path
 
 import numpy as np
+import soundfile
 from microwakeword.inference import Model
+from scipy.signal import resample_poly
 
 RATE, WINDOW = 16000, 5
 
 
 def load(path):
-    with wave.open(str(path), "rb") as w:
-        assert w.getframerate() == RATE and w.getnchannels() == 1 and w.getsampwidth() == 2, path
-        return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32)
+    audio, rate = soundfile.read(str(path), dtype="float32", always_2d=True)
+    audio = audio.mean(axis=1) * 32767
+    if rate != RATE:
+        g = math.gcd(RATE, rate)
+        audio = resample_poly(audio, RATE // g, rate // g)
+    return audio
 
 
 def score(model, audio, gain_db, rng):
