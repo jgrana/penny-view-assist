@@ -141,7 +141,7 @@ def build(src, out_root, train_rep):
         RaggedMmap.from_generator(out_dir=os.path.join(d, "wakeword_mmap"),
             sample_generator=spec.spectrogram_generator(split=name, repeat=rep), batch_size=100, verbose=True)
 build("positives", "features_positive", 3)
-# Real family recordings (optional): put 16 kHz mono WAVs of "Hey Penny" in real_positives/
+# Real family recordings (optional), from "Hey Penny, practice your name": see prepare_recordings.py
 if os.path.isdir("real_positives") and len(os.listdir("real_positives")) >= 10:
     build("real_positives", "features_real", 20)
 build("adversarial", "features_adversarial", 1)

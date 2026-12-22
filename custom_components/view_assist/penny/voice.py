@@ -9,10 +9,13 @@ voices it knows. This module is Home Assistant's side of it:
   (attributes: person, tasks, calendar, score, reason). It is "unknown" the rest of the time.
 - "Hey Penny, learn my voice" records ten sentences, one after the other. While that runs, what is said is
   only a sample: it is never carried out as a command.
+- "Hey Penny, practice your name" records the wake word twenty times, for training it (wake_samples.py).
 - Service `view_assist.penny_voice` (returns a response), for John, not for Claude:
     action: status     -> the app, the voices it knows, the last requests (names and scores, no words)
     action: calibrate  -> how well the voices can be told apart
     action: forget     -> person: delete that voice
+    action: wake_samples -> the recordings of "Hey Penny"; with name: that one (base64 WAV)
+    action: wake_delete  -> name or person: delete recordings of "Hey Penny"
 
 If the app is missing, slow or broken, requests work as they did without it. This is a convenience, not a
 lock: a recording can fool it, so nothing may be unlocked or approved because of who seems to be speaking.
@@ -47,6 +50,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from . import wake_samples
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -142,6 +146,7 @@ class Learning:
     samples: int = 0
     misses: int = 0
     until: float = field(default_factory=lambda: time.monotonic() + LEARN_SECONDS)
+    wake: bool = False  # recording "Hey Penny", not a voice
 
 
 def load_config(path: Path) -> dict[str, Any]:
@@ -246,6 +251,27 @@ class PennyVoice:
             return VoiceRun(sample={"added": False, "reason": "app"})
         return VoiceRun(available=True, person=person, sample=outcome, seconds=outcome.get("speech_seconds", 0))
 
+    @property
+    def wake_folder(self) -> Path:
+        return Path(self.hass.config.path(wake_samples.FOLDER))
+
+    async def _wake_sample(self, learning: Learning, pcm: bytes, text: str) -> VoiceRun:
+        """One "Hey Penny". It is kept even when the words weren't understood: those are the useful ones."""
+        person = learning.person
+        assert person is not None
+        heard = wake_samples.listen(pcm, text)
+        outcome: dict[str, Any] = {"added": False, "reason": heard.reason, "wake": True, "level": heard.level, "noise": heard.noise}
+        if heard.ok:
+            style = wake_samples.STYLES[min(learning.samples, len(wake_samples.STYLES) - 1)][0]
+            stamp = dt_util.utcnow().strftime("%Y%m%dT%H%M%S%f")[:-3]
+            try:
+                await self.hass.async_add_executor_job(wake_samples.save, self.wake_folder, person.id, stamp, style, pcm)
+                outcome["added"] = True
+            except OSError as err:
+                _LOGGER.warning("Penny voice: the recording was not saved: %s", err)
+                outcome["reason"] = "app"
+        return VoiceRun(available=True, person=person, sample=outcome, seconds=heard.seconds)
+
     @callback
     def note(self, run: VoiceRun) -> None:
         """Publish who spoke, for automations and for `status`."""
@@ -321,6 +347,8 @@ class PennyVoice:
         """(what Penny says, keep listening), or None if this request is not about learning a voice."""
         learning = self.active_learning()
         if learning is None:
+            if wake_samples.PRACTICE.search(text) and not LEARN.search(text):
+                return self._practice(text, run)
             match = LEARN.search(text)
             if not match or match.group("who").lower() in ("a", "the"):
                 return None
@@ -343,13 +371,15 @@ class PennyVoice:
                 self.learning = None
                 return "Okay, never mind.", False
             if person := self.person_heard(text):
-                return await self._begin(person)
+                return self._begin_practice(person) if learning.wake else await self._begin(person)
             return self._miss(learning, f"Sorry, whose voice is this, {self._names('or')}?")
 
         if run is None:
             return None  # a typed request while someone is recording at the wall
         outcome = run.sample
         name = learning.person.name
+        if learning.wake:
+            return self._practice_reply(learning, outcome)
         if outcome is None or outcome.get("reason") == "cancelled":
             self.learning = None
             return f"Okay, I'll stop there. I have {learning.samples} of {SAMPLES} sentences for {name}.", False
@@ -369,12 +399,50 @@ class PennyVoice:
             return self._miss(learning, f"That didn't sound like {name}. {say}")
         return self._miss(learning, f"I didn't hear enough. {say}")
 
-    def _miss(self, learning: Learning, say: str) -> tuple[str, bool]:
+    def _practice(self, text: str, run: VoiceRun | None) -> tuple[str, bool]:
+        if run is None:
+            return "I need to hear you for that. Ask me at the wall.", False
+        if not self.people:
+            return "I don't have anyone set up to learn from yet.", False
+        if person := self.person_heard(text) or run.person:
+            return self._begin_practice(person)
+        self.learning = Learning(None, wake=True)
+        return f"Happy to. Who is this, {self._names('or')}?", True
+
+    def _begin_practice(self, person: Person) -> tuple[str, bool]:
+        self.learning = Learning(person, wake=True)
+        return (f"Okay {person.name}, this takes about two minutes. Each time I stop talking, say \"Hey Penny\". "
+                f"First, {wake_samples.STYLES[0][1]}."), True
+
+    def _practice_reply(self, learning: Learning, outcome: dict[str, Any] | None) -> tuple[str, bool]:
+        assert learning.person is not None
+        styles, name = wake_samples.STYLES, learning.person.name
+        if outcome is None or outcome.get("reason") == "cancelled":
+            self.learning = None
+            return f"Okay, I'll stop there. I kept {learning.samples}.", False
+        how = styles[min(learning.samples, len(styles) - 1)][1]
+        if outcome.get("reason") == "app":
+            self.learning = None
+            return "Sorry, I couldn't save that.", False
+        if not outcome.get("added"):
+            return self._miss(learning, f"{'Just the two words' if outcome.get('reason') == 'long' else 'I missed that'}: {how}.",
+                              "practice your name")
+        learning.samples += 1
+        learning.misses = 0
+        learning.until = time.monotonic() + LEARN_SECONDS
+        if learning.samples >= len(styles):
+            self.learning = None
+            return f"That's all {len(styles)}. Thank you, {name}. I'll be better at hearing you after my next training.", False
+        how = styles[learning.samples][1]
+        count = f"{learning.samples} down. " if learning.samples in (5, 10, 15) else ""
+        return f"{count}{how[0].upper()}{how[1:]}.", True
+
+    def _miss(self, learning: Learning, say: str, again: str = "learn my voice") -> tuple[str, bool]:
         learning.misses += 1
         learning.until = time.monotonic() + LEARN_SECONDS
         if learning.misses >= MAX_MISSES:
             self.learning = None
-            return "Let's try again another time. Say \"learn my voice\" to carry on.", False
+            return f"Let's try again another time. Say \"{again}\" to carry on.", False
         return say, True
 
     async def _begin(self, person: Person) -> tuple[str, bool]:
@@ -406,6 +474,7 @@ class Listener:
         self._task: asyncio.Task[VoiceRun] | None = None
         learning = voice.active_learning()
         self._learning = learning if learning and learning.person else None
+        self.wake = bool(self._learning and self._learning.wake)  # any sound will do, also when no words were understood
 
     async def copy(self, stream: AsyncIterable[bytes]) -> AsyncGenerator[bytes]:
         """Pass the audio on unchanged."""
@@ -433,6 +502,8 @@ class Listener:
         if self._learning is not None:
             if CANCEL.match(text):
                 return VoiceRun(available=True, sample={"added": False, "reason": "cancelled"})
+            if self.wake:
+                return await self._voice._wake_sample(self._learning, bytes(self._pcm), text)
             return await self._voice._sample(self._learning, bytes(self._pcm))
         self._ask()
         if self._task is None:
@@ -470,6 +541,14 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
                 return {"app": app, "recent": list(voice.recent)}
             if action == "calibrate":
                 return await voice._call("POST", "calibrate")
+            name = call.data.get("name")
+            if action == "wake_samples":
+                if name:
+                    return {"name": name, "wav": await hass.async_add_executor_job(wake_samples.read, voice.wake_folder, name)}
+                return {"samples": await hass.async_add_executor_job(wake_samples.listing, voice.wake_folder)}
+            if action == "wake_delete":
+                return {"deleted": await hass.async_add_executor_job(
+                    wake_samples.delete, voice.wake_folder, name, call.data.get("person"))}
             person = voice.person(call.data.get("person"))
             if not person:
                 raise ServiceValidationError(f"person: one of {', '.join(p.id for p in voice.people)}")
@@ -482,8 +561,9 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
         SERVICE,
         handle,
         schema=vol.Schema({
-            vol.Required("action"): vol.In(("status", "calibrate", "forget")),
+            vol.Required("action"): vol.In(("status", "calibrate", "forget", "wake_samples", "wake_delete")),
             vol.Optional("person"): cv.string,
+            vol.Optional("name"): cv.string,
         }),
         supports_response=SupportsResponse.ONLY,
     )

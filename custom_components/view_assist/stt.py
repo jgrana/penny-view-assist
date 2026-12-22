@@ -85,10 +85,10 @@ class PennySpeechToText(stt.SpeechToTextEntity):
         except BaseException:
             listener.cancel()
             raise
-        if result.result != stt.SpeechResultState.SUCCESS or not (result.text or "").strip():
+        if not listener.wake and (result.result != stt.SpeechResultState.SUCCESS or not (result.text or "").strip()):
             listener.cancel()
             return result
-        run = await listener.result(result.text)
+        run = await listener.result(result.text or "")
         CURRENT.set(run)
         self._voice.note(run)
         if run.sample is not None:

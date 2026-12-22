@@ -186,7 +186,12 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
   without Claude ("what's on my task list" in penny-ai `ha/penny_screen.yaml`).
 - "Hey Penny, learn my voice" records ten sentences. While it runs, what is said is only a sample ("Voice sample" in the
   chat log), never a command. A voice that is already known can't be recorded over by voice.
-- Service `view_assist.penny_voice` (status | calibrate | forget). People: `/config/view_assist/penny_voice.yaml`.
+- "Hey Penny, practice your name" (penny.39, `penny/wake_samples.py`) records the wake word twenty times, said in different
+  ways, through the wall's microphone, to train the wake word on real voices. They wait in `/config/view_assist/penny_wake/`
+  until fetched (service actions `wake_samples`, `wake_delete`) and never go into a repository. `penny/wakeword/`:
+  `receive_recordings.py` (Mac takes them in), `prepare_recordings.py` (cut, and keep a quarter apart),
+  `score_recordings.py` (how many a model hears), then `train_on_mac.sh`.
+- Service `view_assist.penny_voice` (status | calibrate | forget | wake_samples | wake_delete). People: `/config/view_assist/penny_voice.yaml`.
 - Not a lock: a recording can fool it. Nothing may be unlocked or approved because of who seems to be speaking.
 - Fixed: the first question of every conversation was missing from the conversation log and the answer bubble, because
   Home Assistant sends it with the "created" event. The log now also has who asked (`speaker`).

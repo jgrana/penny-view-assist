@@ -9,6 +9,7 @@ first byte says who is speaking.
 """
 
 import asyncio
+import base64
 import enum
 import importlib.util
 import json
@@ -18,6 +19,7 @@ import types
 from pathlib import Path
 
 import aiohttp
+import numpy as np
 import pytest
 from aiohttp import web
 from homeassistant import bootstrap, loader
@@ -370,6 +372,67 @@ async def test_stopping_and_resuming(house, app):
 @pytest.mark.parametrize("words", ["record a voice memo", "can you remember the voice actor", "remember my birthday", "remember her voice lesson"])
 async def test_other_requests_are_not_mistaken_for_learning(house, words):
     assert (await house.say(words))[0] == f"answer to {words}"
+
+
+def spoken(seconds=0.8, level=3000, pause=0.8):
+    """A quiet room with something said in it."""
+    rng = np.random.default_rng(1)
+    parts = [rng.normal(0, 30, int(16000 * 0.6)), rng.normal(0, level, int(16000 * seconds)), rng.normal(0, 30, int(16000 * pause))]
+    return np.concatenate(parts).clip(-32768, 32767).astype("<i2").tobytes()
+
+
+async def service(house, **data):
+    return await house.hass.services.async_call("view_assist", "penny_voice", data, blocking=True, return_response=True)
+
+
+async def test_practicing_the_wake_word(house, tmp_path):
+    say, on, _ = await house.say("practice your name", JOHN)
+    assert say.startswith("Okay John") and "normal voice" in say and on
+    folder = tmp_path / voice.wake_samples.FOLDER
+    # not understood at all is fine: those are the ones worth having
+    for n, words in enumerate(["Hey Penny.", "", "A penny"] + ["Hey Penny."] * 16, 1):
+        say, on, shown = await house.say(words, audio=spoken(), new=False)
+        assert on and shown == voice.SAMPLE_TEXT, (n, say)
+        assert len(list(folder.glob("john_*.wav"))) == n
+    assert "Last one" in say
+    say, on, _ = await house.say("Hey Penny.", audio=spoken(), new=False)
+    assert "all 20" in say and not on and house.claude.told == []
+    await house.say("what is on my list", JOHN)
+    assert house.claude.told[-1][0] == "what is on my list"
+    items = (await service(house, action="wake_samples"))["samples"]
+    assert len(items) == 20 and {i["style"] for i in items} >= {"fast", "room"} and 0.7 < items[0]["seconds"] < 0.95
+    wav = base64.b64decode((await service(house, action="wake_samples", name=items[0]["name"]))["wav"])
+    assert wav[:4] == b"RIFF" and wav[44:] == spoken()
+    assert "error" in await service(house, action="wake_samples", name="../../secrets.yaml")
+    assert (await service(house, action="wake_delete", name=items[0]["name"]))["deleted"] == 1
+    assert (await service(house, action="wake_delete", person="john"))["deleted"] == 19
+
+
+async def test_practice_misses_stopping_and_strangers(house, tmp_path):
+    say, on, _ = await house.say("learn how I say your name", GUEST)
+    assert "Who is this" in say and on
+    say, on, _ = await house.say("it's Steph", new=False)
+    assert say.startswith("Okay Steph") and on
+    say, on, _ = await house.say("", audio=spoken(0), new=False)
+    assert "I missed that" in say and on
+    say, on, _ = await house.say("so what are we going to have for dinner", audio=spoken(2.2), new=False)
+    assert "two words" in say and on
+    await house.say("Hey Penny", audio=spoken(), new=False)
+    assert await house.say("never mind", audio=spoken(), new=False) == ("Okay, I'll stop there. I kept 1.", False, voice.SAMPLE_TEXT)
+    assert "at the wall" in await house.typed("practice your name")
+
+
+@pytest.mark.parametrize("words", [
+    "practice your name", "learn my hey penny", "train your wake word", "practise hey Penny", "work on hearing me",
+    "learn how I say your name", "learn to hear me"])
+def test_ways_to_ask_for_practice(words):
+    assert voice.wake_samples.PRACTICE.search(words)
+
+
+@pytest.mark.parametrize("words", ["what is your name", "add practice piano to my list", "when is the train", "learn my voice",
+                                   "teach me a joke", "add soccer practice to the calendar", "can you hear me"])
+def test_not_asking_for_practice(words):
+    assert not voice.wake_samples.PRACTICE.search(words)
 
 
 async def test_status_and_forget(house, app):

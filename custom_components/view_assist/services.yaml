@@ -484,16 +484,21 @@ penny_research:
 
 penny_voice:
   name: "Penny voices"
-  description: "Whose voices Penny knows (status), how well they can be told apart (calibrate), or delete one (forget)."
+  description: "Whose voices Penny knows (status), how well they can be told apart (calibrate), or delete one (forget). Also the recordings of 'Hey Penny' for training the wake word (wake_samples, wake_delete)."
   fields:
     action:
       name: "Action"
       required: true
       selector:
         select:
-          options: [status, calibrate, forget]
+          options: [status, calibrate, forget, wake_samples, wake_delete]
     person:
       name: "Person"
-      description: "For forget: the person's id, for example john"
+      description: "For forget and wake_delete: the person's id, for example john"
+      selector:
+        text:
+    name:
+      name: "Recording"
+      description: "For wake_samples and wake_delete: one recording"
       selector:
         text:
