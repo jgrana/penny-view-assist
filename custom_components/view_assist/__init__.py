@@ -16,6 +16,7 @@ from .penny import answers as penny_answers
 from .penny import changes as penny_changes
 from .penny import conversation_log as penny_conversation_log
 from .penny import pantry as penny_pantry
+from .penny import recipes as penny_recipes
 from .penny import camera_relay as penny_camera_relay
 from .penny import voice as penny_voice
 from .penny import wall_panel as penny_wall_panel
@@ -74,6 +75,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         penny_conversation_log.async_setup(hass, entry)
         # Penny: staples in Grocy for voice, the wall and Claude (sensor.penny_pantry)
         penny_pantry.async_setup(hass, entry)
+        # Penny: the recipe book, notes, pantry-aware shopping, dinner ideas (view_assist.penny_recipes)
+        penny_recipes.async_setup(hass, entry)
         # Penny: spoken change requests become pull requests (view_assist.penny_change)
         await penny_changes.async_setup(hass, entry)
         # Penny: who is speaking (sensor.penny_speaker, view_assist.penny_voice)

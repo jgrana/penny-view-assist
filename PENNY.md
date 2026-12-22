@@ -191,3 +191,22 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
 - Fixed: the first question of every conversation was missing from the conversation log and the answer bubble, because
   Home Assistant sends it with the "created" event. The log now also has who asked (`speaker`).
 - Tests: `penny/tests/test_voice.py` runs Home Assistant's real voice pipeline.
+
+## Recipes service and dinner ideas (2026.7.0-penny.34, penny_cards.js 0.14.0)
+
+- `penny/recipes.py` + `penny/recipe_logic.py`: service `view_assist.penny_recipes` (returns a response). It talks to
+  Mealie with the Mealie integration's own URL and token (no token of ours), like `pantry.py` does for Grocy.
+  Actions: `book` (every recipe with ingredients, family notes, times made / last made / next planned),
+  `read` (one recipe, notes numbered, each ingredient checked against the pantry), `note` (add, change or remove a
+  family note), `check` / `shop` (what to buy for recipes or the planned meals between two dates; `shop` puts it on
+  `todo.shopping_list`, skipping staples Grocy has in stock and items already on the list), and the Sunday dinner
+  ideas: `ideas`, `ideas_status`, `swap_idea`, `drop_idea`, `plan_ideas`, `dismiss_ideas`.
+- Times made: each different day up to today a recipe was on the meal plan counts once (same rule as Penny Beacon).
+- Dinner ideas: free dinner nights in the coming 7 days (no dinner planned, no "dinner/restaurant/party" event);
+  an event between 4 and 8 PM makes a busy night, which gets a quick recipe (One pot, Sheet pan, or 35 minutes or
+  less). Never a recipe planned soon or made in the last 14 days; longest-not-made first; one per kind (one soup).
+  Kept in `sensor.penny_dinner_ideas` (attribute `ideas`) until planned or dismissed; nothing is planned without a yes.
+- Card `custom:penny-dinner-ideas`: the ideas with photos, Swap and Skip per night, "Plan these". The recipe card now
+  also reads the new `penny_recipe_read` shape and marks ingredients that are in the pantry or already on Grocery.
+- Notes and plan changes fire `penny_open` (`refresh_recipe` / `refresh_meals`) so Penny Beacon reloads at once.
+- Tests: `python3 -m pytest penny/tests/test_recipe_logic.py` (the pure logic, no Home Assistant needed).
