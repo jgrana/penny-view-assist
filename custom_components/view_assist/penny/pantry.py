@@ -14,6 +14,8 @@ that config entry; no key of our own) and gives Penny three things:
       bought: add `amount` (default 1)
       set: stock is now exactly `amount`
       out: stock is 0
+      add: a new staple (fields unit, location, group, keep = minimum, default 1; amount = how many
+           there are now). An existing staple with the same name is just set to `amount`.
   Names are matched loosely ("diaper" finds Diapers). Staples that fall below their
   minimum because of `used`/`out` go on the Grocery list (todo.shopping_list); staples that
   are bought are ticked off it. The response says what changed, what was added to Grocery
@@ -48,13 +50,17 @@ SERVICE = "penny_pantry"
 SENSOR = "sensor.penny_pantry"
 GROCERY = "todo.shopping_list"
 REFRESH = timedelta(minutes=5)
-ACTIONS = ("used", "bought", "set", "out")
+ACTIONS = ("used", "bought", "set", "out", "add")
 
 ITEM_SCHEMA = vol.Schema(
     {
         vol.Required("name"): cv.string,
         vol.Optional("action", default="used"): vol.In(ACTIONS),
         vol.Optional("amount"): vol.Coerce(float),
+        vol.Optional("keep"): vol.Coerce(float),
+        vol.Optional("unit"): cv.string,
+        vol.Optional("location"): cv.string,
+        vol.Optional("group"): cv.string,
     },
     extra=vol.ALLOW_EXTRA,
 )
@@ -192,6 +198,46 @@ class Pantry:
         })
         return items
 
+    async def _by_name(self, path: str, name: str | None, create: dict[str, Any] | None = None) -> Any:
+        """Id of the Grocy object (location, product group, unit) with this name; made when `create` is given."""
+        if not name:
+            return None
+        rows = await self._req("GET", f"objects/{path}") or []
+        want = _norm(name)
+        for r in rows:
+            if want in (_norm(r.get("name", "")), _norm(r.get("name_plural") or "")):
+                return r["id"]
+        if create is None:
+            return None
+        made = await self._req("POST", f"objects/{path}", {"name": name, **create})
+        return (made or {}).get("created_object_id")
+
+    async def add(self, ch: dict[str, Any]) -> dict[str, Any]:
+        """Make a new staple in Grocy and put `amount` in stock."""
+        name = ch["name"].strip()
+        name = name[:1].upper() + name[1:]
+        unit_name = (ch.get("unit") or "Piece").strip().capitalize()
+        unit = await self._by_name("quantity_units", unit_name, {"name_plural": unit_name + "s"})
+        loc = await self._by_name("locations", ch.get("location") or "Pantry")
+        if loc is None:
+            locs = await self._req("GET", "objects/locations") or []
+            loc = locs[0]["id"] if locs else None
+        group = await self._by_name("product_groups", ch.get("group") or ch.get("location") or "Pantry")
+        body: dict[str, Any] = {"name": name, "location_id": loc, "min_stock_amount": ch.get("keep", 1)}
+        if group is not None:
+            body["product_group_id"] = group
+        # Units: the same unit for every role this Grocy version has (3.x has stock/purchase, 4.x more).
+        products = await self._req("GET", "objects/products") or []
+        roles = [k for k in ("qu_id_stock", "qu_id_purchase", "qu_id_consume", "qu_id_price")
+                 if not products or k in products[0]]
+        body.update({k: unit for k in roles})
+        made = await self._req("POST", "objects/products", body)
+        pid = (made or {}).get("created_object_id")
+        amount = ch.get("amount") or 0
+        if pid and amount > 0:
+            await self._req("POST", f"stock/products/{pid}/add", {"amount": amount})
+        return {"id": pid, "name": name, "now": _clean(amount), "keep": _clean(ch.get("keep", 1)), "unit": unit_name}
+
     async def _grocery_names(self) -> dict[str, dict[str, Any]]:
         try:
             resp = await self.hass.services.async_call(
@@ -209,7 +255,14 @@ class Pantry:
             await self.refresh()
         done, unknown = [], []
         went_low, bought = [], []
+        new_staples = []
         for ch in changes:
+            if ch.get("action") == "add":
+                same = next((i for i in self.items if _norm(i["name"]) == _norm(ch["name"])), None)
+                if not same:
+                    new_staples.append(await self.add(ch))
+                    continue
+                ch = {**ch, "action": "set"}
             item = match(ch["name"], self.items)
             if not item:
                 unknown.append(ch["name"])
@@ -253,6 +306,7 @@ class Pantry:
         items = await self.refresh()
         return {
             "changed": done,
+            "new_staples": new_staples,
             "not_found": unknown,
             "added_to_grocery": added,
             "ticked_off_grocery": ticked,

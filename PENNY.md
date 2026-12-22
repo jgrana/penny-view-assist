@@ -211,3 +211,10 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
   also reads the new `penny_recipe_read` shape and marks ingredients that are in the pantry or already on Grocery.
 - Notes and plan changes fire `penny_open` (`refresh_recipe` / `refresh_meals`) so Penny Beacon reloads at once.
 - Tests: `python3 -m pytest penny/tests/test_recipe_logic.py` (the pure logic, no Home Assistant needed).
+
+## Pantry: new staples (2026.7.0-penny.36)
+
+- `view_assist.penny_pantry` update items take a fifth action, `add`: makes a new staple in Grocy (fields `unit`,
+  `location`, `group`, `keep` = minimum, default 1; `amount` = how many there are now). Units, locations and groups are
+  found by name; a unit that doesn't exist yet is made. A staple whose name already exists is just set to `amount`, and
+  `add` only matches names exactly (so "Oat milk" never lands on Milk). The response lists them in `new_staples`.
