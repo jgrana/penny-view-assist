@@ -160,3 +160,12 @@ has to read the request back first. Both only work inside a conversation. The ta
 every 5 minutes for a pull request with the line `Penny-Request: <id>`. Event `penny_change` (`status` started | ready |
 merged | closed | no_pr, `request`, `title`, `url`, `session`) drives the notifications in penny-ai `ha/penny_changes.yaml`.
 Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file).
+
+## Cuter Penny and more moods (2026.7.0-penny.31, penny_cards.js 0.12.4)
+
+- Penny redrawn in `penny/whale/build_whale.py` (rounder, bigger eyes, heart tail). The water is no longer always there:
+  a small spurt now and then when idle, a burst on each hop (then every 5 s) when happy, steady when alert.
+- New moods: is-sorry, is-sleepy, is-sunny, is-rainy, is-chilly, is-cooking. `weatherMood()` and `quietMood()` in
+  `penny_cards.js` pick them (weather card; asleep on timer and camera cards while `schedule.penny_night` is on).
+- She sleeps, dim and still, under the night clock. Ticking a list item makes her happy; a failed unlock or recipe, sorry.
+- Fixed: on the timer card Penny lay on her side (the ring's `svg` rotation also hit her).

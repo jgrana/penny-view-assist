@@ -11,8 +11,8 @@
 #penny_corner .penny-state {
     display: none;
     align-items: center;
-    gap: 18px;
-    padding: 10px 34px 10px 12px;
+    gap: 32px;
+    padding: 10px 34px 10px 14px;
     background: rgba(15, 23, 42, 0.97);
     border-radius: 999px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(96, 165, 250, 0.35);
@@ -24,8 +24,8 @@
 #penny_corner .penny-avatar { position: relative; width: 84px; height: 84px; flex: none; }
 #penny_corner .penny-avatar .whale { width: 84px; height: 84px; display: block; }
 #penny_corner .penny-badge {
-    position: absolute; right: -16px; bottom: -6px;
-    width: 38px; height: 38px; border-radius: 50%;
+    position: absolute; right: -24px; bottom: -9px; /* clear of her cheek and eye */
+    width: 34px; height: 34px; border-radius: 50%;
     background: #3B82F6; border: 3px solid #0F172A;
     display: flex; align-items: center; justify-content: center; gap: 3px;
 }
@@ -54,46 +54,117 @@
 /* whale:css */
 /* Penny the whale: moods via a class on svg#penny_corner .whale (see penny/whale/build_whale.py) */
 #penny_corner .whale { overflow: visible; }
-#penny_corner .whale * { transform-box: fill-box; }
+#penny_corner .whale [class], #penny_corner .whale [class] > path, #penny_corner .whale [class] > circle { transform-box: fill-box; }
 #penny_corner .whale .pw-whale { transform-origin: 50% 100%; animation: pw-bob 3.2s ease-in-out infinite; }
-#penny_corner .whale .pw-eyes { transform-origin: 50% 50%; animation: pw-blink 4.6s infinite; }
-#penny_corner .whale .pw-tail { transform-origin: 0% 100%; animation: pw-tail 2.6s ease-in-out infinite alternate; }
-#penny_corner .whale .pw-fin { transform-origin: 100% 0%; animation: pw-fin 2.6s ease-in-out infinite alternate; }
-#penny_corner .whale .pw-spout { transform-origin: 50% 100%; opacity: .9; }
-#penny_corner .whale .pw-mouth { transform-origin: 50% 30%; transform: scaleY(0); }
-#penny_corner .whale .pw-bubbles circle { opacity: 0; transform-origin: 50% 50%; }
+#penny_corner .whale .pw-eyes { transform-origin: 50% 60%; animation: pw-blink 5.2s infinite; }
+#penny_corner .whale .pw-open { transform-origin: 50% 50%; animation: pw-glance 13s ease-in-out infinite; }
+#penny_corner .whale .pw-eye2 { transform-origin: 50% 60%; animation: pw-wink 19s infinite; }
+#penny_corner .whale .pw-tail { transform-origin: 10% 90%; animation: pw-tail 1.9s ease-in-out infinite alternate; }
+#penny_corner .whale .pw-fin { transform-origin: 90% 15%; animation: pw-fin 1.9s ease-in-out infinite alternate; }
+#penny_corner .whale .pw-fin2 { transform-origin: 10% 15%; animation: pw-fin2 1.9s ease-in-out infinite alternate; }
+#penny_corner .whale .pw-spout { transform-origin: 50% 100%; animation: pw-spurt 14s ease-out 2s infinite; }
+#penny_corner .whale .pw-mouth { transform-origin: 50% 0%; }
+#penny_corner .whale .pw-oh, #penny_corner .whale .pw-cheeks, #penny_corner .whale .pw-bubbles circle, #penny_corner .whale .pw-hearts path, #penny_corner .whale .pw-rain path, #penny_corner .whale .pw-snow path, #penny_corner .whale .pw-zzz path { transform-origin: 50% 50%; }
 
-#penny_corner .whale.is-listening .pw-whale { animation: pw-lean 1.4s ease-in-out infinite; }
-#penny_corner .whale.is-listening .pw-spout { animation: pw-puff 1.1s ease-in-out infinite; }
+#penny_corner .whale.is-listening .pw-whale { animation: pw-lean 2s ease-in-out infinite; }
+#penny_corner .whale.is-listening .pw-open { animation: none; transform: scale(1.09); }
+#penny_corner .whale:is(.is-listening, .is-thinking, .is-speaking, .is-sorry, .is-sleepy, .is-sunny, .is-rainy, .is-chilly, .is-cooking) .pw-spout { animation: none; }
+#penny_corner .whale:is(.is-listening, .is-thinking, .is-speaking, .is-happy, .is-alert, .is-sorry) .pw-eye2 { animation: none; }
 
-#penny_corner .whale.is-thinking .pw-whale { animation: pw-rock 1.6s ease-in-out infinite; }
-#penny_corner .whale.is-thinking .pw-eyes { animation: pw-look 1.6s ease-in-out infinite; }
-#penny_corner .whale.is-thinking .pw-bubbles circle { animation: pw-bubble 1.8s ease-in infinite; }
-#penny_corner .whale.is-thinking .pw-bubbles circle:nth-child(2) { animation-delay: .45s; }
-#penny_corner .whale.is-thinking .pw-bubbles circle:nth-child(3) { animation-delay: .9s; }
+#penny_corner .whale.is-thinking .pw-whale { animation: pw-rock 2.2s ease-in-out infinite; }
+#penny_corner .whale.is-thinking .pw-open { animation: pw-look 2.2s ease-in-out infinite; }
+#penny_corner .whale.is-thinking .pw-smile { opacity: 0; }
+#penny_corner .whale.is-thinking .pw-oh { opacity: 1; }
+#penny_corner .whale.is-thinking .pw-bubbles circle { animation: pw-bubble 2s ease-in infinite; }
+#penny_corner .whale.is-thinking .pw-bubbles circle:nth-child(2) { animation-delay: .4s; }
+#penny_corner .whale.is-thinking .pw-bubbles circle:nth-child(3) { animation-delay: .8s; }
 
 #penny_corner .whale.is-speaking .pw-whale { animation: pw-bob 1.2s ease-in-out infinite; }
 #penny_corner .whale.is-speaking .pw-smile { opacity: 0; }
-#penny_corner .whale.is-speaking .pw-mouth { animation: pw-talk .32s ease-in-out infinite alternate; }
+#penny_corner .whale.is-speaking .pw-mouth { opacity: 1; animation: pw-talk .3s ease-in-out infinite alternate; }
 
-#penny_corner .whale.is-happy .pw-whale { animation: pw-hop .8s cubic-bezier(.3,.7,.4,1) 2, pw-bob 3.2s ease-in-out 1.6s infinite; }
-#penny_corner .whale.is-happy .pw-spout { animation: pw-splash .8s ease-out 2; }
+#penny_corner .whale.is-happy .pw-whale { animation: pw-hop .8s cubic-bezier(.3,.7,.4,1) 3, pw-bob 3.2s ease-in-out 2.4s infinite; }
+#penny_corner .whale.is-happy .pw-spout { animation: pw-burst .8s ease-out 3, pw-puff 5s ease-out 5s infinite; }
+#penny_corner .whale.is-happy .pw-smile { animation: pw-hide 2.8s step-end; }
+#penny_corner .whale.is-happy .pw-open { animation: pw-hide 2.8s step-end, pw-glance 13s ease-in-out 2.8s infinite; }
+#penny_corner .whale.is-happy .pw-joy, #penny_corner .whale.is-happy .pw-mouth { animation: pw-show 2.8s step-end; }
+#penny_corner .whale.is-happy .pw-fin { animation: pw-flap .4s ease-in-out 6 alternate, pw-fin 1.9s ease-in-out 2.4s infinite alternate; }
+#penny_corner .whale.is-happy .pw-fin2 { animation: pw-flap2 .4s ease-in-out 6 alternate, pw-fin2 1.9s ease-in-out 2.4s infinite alternate; }
+#penny_corner .whale.is-happy .pw-hearts path { animation: pw-heart 1.5s ease-out .25s; }
+#penny_corner .whale.is-happy .pw-hearts path:nth-child(2) { animation-delay: .7s; }
 
 #penny_corner .whale.is-alert .pw-whale { animation: pw-wiggle .5s ease-in-out infinite; }
-#penny_corner .whale.is-alert .pw-spout { animation: pw-puff .5s ease-in-out infinite; }
+#penny_corner .whale.is-alert .pw-open { animation: none; transform: scale(1.12); }
+#penny_corner .whale.is-alert .pw-smile { opacity: 0; }
+#penny_corner .whale.is-alert .pw-oh { opacity: 1; transform: scale(1.25); }
+#penny_corner .whale.is-alert .pw-spout { animation: pw-gush 1.5s ease-out infinite; }
+#penny_corner .whale.is-alert .pw-fin { animation: pw-flap .25s ease-in-out infinite alternate; }
+#penny_corner .whale.is-alert .pw-fin2 { animation: pw-flap2 .25s ease-in-out infinite alternate; }
 
-@keyframes pw-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3%); } }
-@keyframes pw-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
-@keyframes pw-tail { from { transform: rotate(-7deg); } to { transform: rotate(9deg); } }
-@keyframes pw-fin { from { transform: rotate(-8deg); } to { transform: rotate(10deg); } }
-@keyframes pw-lean { 0%, 100% { transform: rotate(0) translateY(0); } 50% { transform: rotate(-4deg) translateY(-2%); } }
-@keyframes pw-puff { 0%, 100% { transform: scale(.7); opacity: .55; } 50% { transform: scale(1.18); opacity: 1; } }
-@keyframes pw-rock { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
-@keyframes pw-look { 0%, 100% { transform: translateX(-8%); } 50% { transform: translateX(8%) translateY(-6%); } }
-@keyframes pw-bubble { 0% { opacity: 0; transform: translateY(10px) scale(.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px) scale(1.1); } }
-@keyframes pw-talk { from { transform: scaleY(.15); } to { transform: scaleY(1); } }
-@keyframes pw-hop { 0% { transform: translateY(0) scale(1, 1); } 15% { transform: translateY(0) scale(1.08, .9); } 45% { transform: translateY(-16%) scale(.95, 1.06); } 75% { transform: translateY(0) scale(1.06, .93); } 100% { transform: translateY(0) scale(1, 1); } }
-@keyframes pw-splash { 0%, 100% { transform: scale(.8); } 40% { transform: scale(1.5) translateY(-10%); } }
-@keyframes pw-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+#penny_corner .whale.is-sorry .pw-whale { animation: pw-droop 2.8s ease-in-out infinite; }
+#penny_corner .whale.is-sorry .pw-open { animation: none; transform: translateY(5%) scale(.94); }
+#penny_corner .whale.is-sorry .pw-smile { opacity: 0; }
+#penny_corner .whale.is-sorry .pw-worry { opacity: 1; }
+#penny_corner .whale.is-sorry .pw-sweat { animation: pw-sweat 2.2s ease-in infinite; }
+
+#penny_corner .whale.is-sleepy .pw-whale { animation: pw-snooze 5s ease-in-out infinite; }
+#penny_corner .whale.is-sleepy .pw-eyes { animation: none; }
+#penny_corner .whale.is-sleepy .pw-open { opacity: 0; animation: none; }
+#penny_corner .whale.is-sleepy .pw-shut, #penny_corner .whale.is-sleepy .pw-nightcap { opacity: 1; }
+#penny_corner .whale.is-sleepy .pw-zzz path { animation: pw-zzz 4.5s ease-in-out infinite; }
+#penny_corner .whale.is-sleepy .pw-zzz path:nth-child(2) { animation-delay: .7s; }
+#penny_corner .whale.is-sleepy .pw-zzz path:nth-child(3) { animation-delay: 1.4s; }
+
+#penny_corner .whale.is-sunny .pw-whale { animation: pw-rock 3.4s ease-in-out infinite; }
+#penny_corner .whale.is-sunny .pw-shades { opacity: 1; animation: pw-shades .9s cubic-bezier(.3,1.3,.5,1) .3s backwards; }
+
+#penny_corner .whale.is-rainy .pw-umbrella { opacity: 1; transform-origin: 50% 100%; animation: pw-sway 3.2s ease-in-out infinite; }
+#penny_corner .whale.is-rainy .pw-rain path { animation: pw-rain 1.3s linear infinite; }
+#penny_corner .whale.is-rainy .pw-rain path:nth-child(2) { animation-delay: .45s; }
+#penny_corner .whale.is-rainy .pw-rain path:nth-child(3) { animation-delay: .85s; }
+
+#penny_corner .whale.is-chilly .pw-whale { animation: pw-shiver 2.6s linear infinite; }
+#penny_corner .whale.is-chilly .pw-beanie { opacity: 1; }
+#penny_corner .whale.is-chilly .pw-snow path { animation: pw-snow 3.4s ease-in-out infinite; }
+#penny_corner .whale.is-chilly .pw-snow path:nth-child(2) { animation-delay: 1.1s; }
+#penny_corner .whale.is-chilly .pw-snow path:nth-child(3) { animation-delay: 2.2s; }
+
+#penny_corner .whale.is-cooking .pw-whale { animation: pw-rock 1.9s ease-in-out infinite; }
+#penny_corner .whale.is-cooking .pw-toque { opacity: 1; transform-origin: 50% 100%; animation: pw-sway 1.9s ease-in-out infinite; }
+#penny_corner .whale.is-cooking .pw-smile { opacity: 0; }
+#penny_corner .whale.is-cooking .pw-mouth { opacity: 1; }
+
+@keyframes pw-bob { 0%, 100% { transform: translateY(0) scale(1.012, .988); } 50% { transform: translateY(-3%) scale(.992, 1.01); } }
+@keyframes pw-blink { 0%, 90%, 94%, 97%, 100% { transform: scaleY(1); } 92%, 95.5% { transform: scaleY(.08); } }
+@keyframes pw-tail { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
+@keyframes pw-fin { from { transform: rotate(-6deg); } to { transform: rotate(12deg); } }
+@keyframes pw-fin2 { from { transform: rotate(6deg); } to { transform: rotate(-12deg); } }
+@keyframes pw-flap { from { transform: rotate(0); } to { transform: rotate(48deg); } }
+@keyframes pw-flap2 { from { transform: rotate(0); } to { transform: rotate(-48deg); } }
+@keyframes pw-lean { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(-9deg) translateY(-2%); } }
+@keyframes pw-spurt { 0% { opacity: 0; transform: scale(.5, 0); } 1.5% { opacity: 1; } 4% { opacity: 1; transform: scale(1, 1.08); } 6%, 9% { opacity: 1; transform: scale(1); } 13%, 100% { opacity: 0; transform: scale(1.1, .3); } }
+@keyframes pw-burst { 0%, 12% { opacity: 0; transform: scale(.5, 0); } 20% { opacity: 1; } 45% { opacity: 1; transform: scale(1.15, 1.25); } 70% { opacity: 1; transform: scale(1.1, 1); } 95%, 100% { opacity: 0; transform: scale(1.2, .3); } }
+@keyframes pw-puff { 0% { opacity: 0; transform: scale(.5, 0); } 3% { opacity: 1; } 9% { opacity: 1; transform: scale(1.12, 1.2); } 15% { opacity: 1; transform: scale(1, .95); } 21%, 25% { opacity: 1; transform: scale(1.08, 1.08); } 33%, 100% { opacity: 0; transform: scale(1.15, .3); } }
+@keyframes pw-gush { 0% { opacity: 0; transform: scale(.5, 0); } 8% { opacity: 1; } 22% { opacity: 1; transform: scale(1.15, 1.2); } 38% { opacity: 1; transform: scale(1, .92); } 55%, 68% { opacity: 1; transform: scale(1.1, 1.1); } 90%, 100% { opacity: 0; transform: scale(1.15, .3); } }
+@keyframes pw-glance { 0%, 44%, 60%, 100% { transform: translateX(0); } 46%, 51% { transform: translateX(-4.5%); } 53%, 58% { transform: translateX(4.5%); } }
+@keyframes pw-wink { 0%, 70%, 73.5%, 100% { transform: scaleY(1); } 71%, 72.5% { transform: scaleY(.08); } }
+@keyframes pw-droop { 0%, 100% { transform: scale(1.03, .95); } 50% { transform: scale(1.02, .97) rotate(-1.5deg); } }
+@keyframes pw-sweat { 0% { opacity: 0; transform: translateY(-20%); } 25%, 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(70%); } }
+@keyframes pw-snooze { 0%, 100% { transform: scale(1.025, .96); } 50% { transform: scale(.99, 1.02); } }
+@keyframes pw-zzz { 0% { opacity: 0; transform: translate(-4px, 6px) scale(.6); } 25%, 60% { opacity: 1; } 85%, 100% { opacity: 0; transform: translate(4px, -6px) scale(1.05); } }
+@keyframes pw-shades { from { opacity: 0; transform: translateY(-190%); } }
+@keyframes pw-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes pw-rain { 0% { opacity: 0; transform: translateY(-14px); } 20%, 75% { opacity: .9; } 100% { opacity: 0; transform: translateY(34px); } }
+@keyframes pw-snow { 0% { opacity: 0; transform: translate(-3px, -12px) rotate(0); } 20%, 75% { opacity: 1; } 50% { transform: translate(4px, 8px) rotate(60deg); } 100% { opacity: 0; transform: translate(-3px, 30px) rotate(120deg); } }
+@keyframes pw-shiver { 0%, 60%, 100% { transform: translateX(0); } 64%, 72%, 80%, 88% { transform: translateX(-1.2%); } 68%, 76%, 84%, 92% { transform: translateX(1.2%); } }
+@keyframes pw-rock { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes pw-look { 0%, 100% { transform: translate(1%, -14%); } 50% { transform: translate(5%, -18%); } }
+@keyframes pw-bubble { 0% { opacity: 0; transform: translateY(8px) scale(.5); } 30%, 65% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px) scale(1.08); } }
+@keyframes pw-talk { from { transform: scale(.82, .5); } to { transform: scaleY(1); } }
+@keyframes pw-show { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes pw-hide { 0% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes pw-heart { 0% { opacity: 0; transform: translateY(12px) scale(.3); } 25%, 60% { opacity: 1; } 100% { opacity: 0; transform: translateY(-12px) scale(1.05); } }
+@keyframes pw-hop { 0% { transform: translateY(0) scale(1, 1); } 15% { transform: translateY(0) scale(1.09, .88); } 45% { transform: translateY(-14%) scale(.95, 1.06); } 75% { transform: translateY(0) scale(1.07, .92); } 100% { transform: translateY(0) scale(1, 1); } }
+@keyframes pw-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
 @media (prefers-reduced-motion: reduce) { #penny_corner .whale * { animation: none !important; } }
 /* /whale:css */
