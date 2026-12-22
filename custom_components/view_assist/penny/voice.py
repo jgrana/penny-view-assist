@@ -253,7 +253,7 @@ class PennyVoice:
 
     @property
     def wake_folder(self) -> Path:
-        return Path(self.hass.config.path(wake_samples.FOLDER))
+        return wake_samples.folder(Path(self.hass.config.config_dir))
 
     async def _wake_sample(self, learning: Learning, pcm: bytes, text: str) -> VoiceRun:
         """One "Hey Penny". It is kept even when the words weren't understood: those are the useful ones."""

@@ -190,7 +190,7 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
 - "Hey Penny, learn my voice" records ten sentences. While it runs, what is said is only a sample ("Voice sample" in the
   chat log), never a command. A voice that is already known can't be recorded over by voice.
 - "Hey Penny, practice your name" (penny.39, `penny/wake_samples.py`) records the wake word twenty times, said in different
-  ways, through the wall's microphone, to train the wake word on real voices. They wait in `/config/view_assist/penny_wake/`
+  ways, through the wall's microphone, to train the wake word on real voices. They wait in `/share/penny_wake/` (not backed up)
   until fetched (service actions `wake_samples`, `wake_delete`) and never go into a repository. `penny/wakeword/`:
   `receive_recordings.py` (Mac takes them in), `prepare_recordings.py` (cut, and keep a quarter apart),
   `score_recordings.py` (how many a model hears), then `train_on_mac.sh`.

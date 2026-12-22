@@ -465,3 +465,10 @@ async def test_log_has_every_question_and_who_asked(house, tmp_path):
     assert asked == [("first question here", "john"), ("second question here", "unknown"), ("typed question", None)]
     turns = conversation_log.summarize(rows)["conversations"][0]["turns"]
     assert [t["role"] for t in turns] == ["user", "assistant", "user", "assistant"] and turns[0]["speaker"] == "john"
+
+
+def test_recordings_stay_out_of_the_backed_up_config_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(voice.wake_samples, "SHARE", tmp_path / "share")
+    assert voice.wake_samples.folder(tmp_path) == tmp_path / voice.wake_samples.FOLDER
+    (tmp_path / "share").mkdir()
+    assert voice.wake_samples.folder(tmp_path) == tmp_path / "share" / "penny_wake"

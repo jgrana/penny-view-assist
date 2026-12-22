@@ -2,8 +2,9 @@
 
 "Hey Penny, practice your name" (see voice.py) asks for the wake word twenty times, said in different ways. The
 audio comes through the wall's own microphone and is exactly what the wake word detector hears. Nothing is trained
-here: penny/wakeword/ (on a Mac) does that. Until they are fetched, the recordings sit in
-/config/view_assist/penny_wake/ on the Pi; they are never sent anywhere from here and never belong in a repository.
+here: penny/wakeword/ (on a Mac) does that. Until they are fetched, the recordings sit in /share/penny_wake/ on the Pi.
+That folder is not in Home Assistant's automatic backups, which also go to the cloud: voices never leave the house.
+They never belong in a repository either.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Any
 import numpy as np
 
 RATE = 16000
+SHARE = Path("/share")  # Home Assistant OS; elsewhere, the config folder
 FOLDER = "view_assist/penny_wake"
 KEEP = 400  # files
 
@@ -78,6 +80,10 @@ def listen(pcm: bytes, words: str) -> Heard:
     if len(words.split()) > 5 or (seconds > 2.6 and len(words.split()) != 2):
         heard.ok, heard.reason = False, "long"
     return heard
+
+
+def folder(config: Path) -> Path:
+    return SHARE / "penny_wake" if SHARE.is_dir() else config / FOLDER
 
 
 def save(folder: Path, person: str, stamp: str, style: str, pcm: bytes) -> str:
