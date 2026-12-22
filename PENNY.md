@@ -44,7 +44,10 @@ go2rtc asks Home Assistant for the WebRTC answer with the old `camera/web_rtc_of
 command, which Home Assistant removed. `penny/camera_relay.py` registers it again on top of the
 current camera API (`async_handle_async_webrtc_offer`).
 
-`custom:penny-camera` (config `stream`, `name`) shows the stream in a popup via an iframe of
+Since `penny_cards.js` 0.15.0 (penny.41) the popup has its own player (`SteadyPlayer`): normal speed, two seconds behind,
+through Home Assistant's app proxy. go2rtc's player changes the playback speed all the time, which the wall's browser shows as
+stutter (22 s of the nursery on the wall: 235 speed changes and freezes up to 2 s, against none and one of 0.5 s). It is still
+the fallback. Older notes: `custom:penny-camera` (config `stream`, `name`) shows the stream in a popup via an iframe of
 go2rtc's `stream.html?mode=mse`.
 
 ## Front door card (2026.7.0-penny.13)
