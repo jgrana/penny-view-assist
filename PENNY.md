@@ -250,3 +250,10 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
   walks). Sign-in: `config/view_assist/penny_sniffr.yaml` (made on first start). Reads every 20 minutes. Attribute `status`:
   not set up / file has a typo / ok / sign-in refused (stops until the file changes) / not answering / answer not understood.
 - Tests: `penny/tests/test_walks.py`.
+
+## Dog walks on phones too (2026.7.0-penny.44)
+
+`penny/walks_copy.py`: after each read of Sniffr, the walks that aren't over are also written to the calendar named in
+`config/view_assist/penny_walks.yaml` (`copy_to`, empty = off). Copies carry a mark in their description; only marked events
+are changed or deleted. Penny Beacon hides marked events, since the wall already shows the walks themselves.
+`calendar.dog_walks` attribute `copy`: off / ok / not updated / not found.

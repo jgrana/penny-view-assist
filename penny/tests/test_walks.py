@@ -160,6 +160,8 @@ async def test_hush_sends_the_stop_after_the_hello(hass, monkeypatch):  # noqa: 
 async def test_calendar_entity(hass, monkeypatch, tmp_path):  # noqa: F811
     """Off until the sign-in is typed in; shows the walks; a refused password is not tried again until the file changes."""
     sys.modules["va.penny"].walks = W
+    sys.modules["va.penny"].walks_copy = _module("walks_copy")
+    hass.config.config_dir = str(tmp_path)
     typed = SimpleNamespace(VAConfigEntry=object, VAType=object, __name__="va.typed")
     monkeypatch.setitem(sys.modules, "va.typed", typed)
     spec = importlib.util.spec_from_file_location("va.calendar", ROOT.parent / "calendar.py")
@@ -188,3 +190,68 @@ async def test_calendar_entity(hass, monkeypatch, tmp_path):  # noqa: F811
         now = C.dt_util.now()
         week = await cal.async_get_events(hass, now, now + dt.timedelta(days=7))
         assert week and all(e.start_datetime_local.weekday() == 2 for e in week) and today
+
+
+class Google:
+    """A calendar entity like Home Assistant's Google one."""
+
+    def __init__(self, events=()):
+        self.events, self.n, self.ready = list(events), 0, True
+
+    def get_entity(self, entity_id):
+        return self if entity_id == "calendar.shared" else None
+
+    async def async_get_events(self, hass, start, end):  # noqa: F811
+        if not self.ready:
+            raise HomeAssistantError("Sync from server has not completed")
+        return [e for e in self.events if e.start_datetime_local < end and e.end_datetime_local > start]
+
+    async def async_create_event(self, dtstart, dtend, summary, description):
+        self.n += 1
+        self.events.append(ev(dtstart, dtend, summary, description, f"g{self.n}"))
+
+    async def async_delete_event(self, uid):
+        self.events = [e for e in self.events if e.uid != uid]
+
+
+def ev(start, end, summary, description="40 minute walk", uid=None):
+    from homeassistant.components.calendar import CalendarEvent
+
+    return CalendarEvent(start=start, end=end, summary=summary, description=description, uid=uid)
+
+
+async def test_copies_follow_the_walks_and_leave_other_events_alone(hass):  # noqa: F811
+    from homeassistant.util import dt as dt_util
+
+    X = _module("walks_copy")
+    zone = dt_util.get_default_time_zone()
+    now = dt.datetime(2026, 12, 22, 13, tzinfo=zone)
+    day = lambda d, h=12: dt.datetime(2026, 12, d, h, tzinfo=zone)  # noqa: E731
+    mine = ev(day(23), day(23, 14), "Rex\u2019s walk", "typed by hand", "hand")
+    over = ev(day(21), day(21, 14), "Rex\u2019s walk", X.MARK, "over")
+    g = Google([mine, over])
+    hass.data["calendar"] = g
+    c = X.Copier(hass)
+    walks = [ev(day(d), day(d, 14), "Rex\u2019s walk") for d in (21, 23, 28, 30)]
+    await c.sync("", walks, now, 42)
+    assert c.status == "off" and g.n == 0
+    await c.sync("calendar.nope", walks, now, 42)
+    assert "not found" in c.status
+    g.ready = False
+    await c.sync("calendar.shared", walks, now, 42)
+    assert c.status == "not updated" and g.n == 0
+    g.ready = True
+    for _ in range(3):
+        await c.sync("calendar.shared", walks, now, 42)
+    assert c.status == "ok" and g.n == 3 and mine in g.events and over in g.events  # once each, not the one that's over
+    # The walker gets a name: replaced at once. Still one event that day.
+    walks[2] = ev(day(28), day(28, 14), "Rex\u2019s walk \u00b7 Kim")
+    await c.sync("calendar.shared", walks, now, 42)
+    assert [e.summary for e in g.events if e.start_datetime_local == day(28)] == ["Rex\u2019s walk \u00b7 Kim"]
+    # A skipped walk goes after the second read; one bad read doesn't remove anything.
+    await c.sync("calendar.shared", [], now, 42)
+    assert len(g.events) == 5
+    await c.sync("calendar.shared", walks, now, 42)
+    await c.sync("calendar.shared", walks[:3], now, 42)
+    await c.sync("calendar.shared", walks[:3], now, 42)
+    assert not [e for e in g.events if e.start_datetime_local == day(30)] and mine in g.events and over in g.events

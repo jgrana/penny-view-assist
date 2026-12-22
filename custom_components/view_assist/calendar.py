@@ -24,7 +24,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util, slugify
 
-from .penny import walks as penny_walks
+from .penny import walks as penny_walks, walks_copy as penny_walks_copy
 from .typed import VAConfigEntry, VAType
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,6 +84,8 @@ class PennyWalksCalendar(CalendarEntity):
         self._status = "not set up"
         self._asked: dt.datetime | None = None
         self._read: dt.datetime | None = None
+        self._copier = penny_walks_copy.Copier(hass)
+        self._copied: str | None = None
 
     async def async_added_to_hass(self) -> None:
         # In the background: a slow or missing Sniffr must not hold up Home Assistant's start.
@@ -96,9 +98,19 @@ class PennyWalksCalendar(CalendarEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"status": self._status, "last_read": self._read.isoformat() if self._read else None}
+        return {"status": self._status, "last_read": self._read.isoformat() if self._read else None, "copy": self._copier.status}
 
     async def async_update(self) -> None:
+        read = self._read
+        await self._async_read()
+        target = await self.hass.async_add_executor_job(
+            penny_walks_copy.load_target, Path(self.hass.config.path(penny_walks_copy.CONFIG_FILE)))
+        # After every good read, when the target changes, and each minute while it couldn't be updated.
+        if self._status == "ok" and (self._read != read or target != self._copied or self._copier.status not in ("ok", "off")):
+            await self._copier.sync(target, self._events(), dt_util.now(), penny_walks.DAYS_AHEAD)
+            self._copied = target
+
+    async def _async_read(self) -> None:
         now = dt_util.now()
         config = await self.hass.async_add_executor_job(penny_walks.load_config, self._path)
         if config != self._config:
