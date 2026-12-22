@@ -107,7 +107,7 @@ class PennyWalksCalendar(CalendarEntity):
                 # Its own session: no cookies shared with the rest of Home Assistant.
                 self._client = penny_walks.Sniffr(async_create_clientsession(self.hass), config["email"], config["password"], config["dog"])
             else:
-                self._walks, self._status = [], "not set up"
+                self._walks, self._status = [], "file has a typo" if config.get("broken") else "not set up"
         if not self._client or (self._asked and now - self._asked < self.REFRESH):
             return
         self._asked = now

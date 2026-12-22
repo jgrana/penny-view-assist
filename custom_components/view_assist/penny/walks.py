@@ -30,6 +30,7 @@ DEFAULT_CONFIG = """\
 # Type your Sniffr email and password between the quotes and save. It is picked up within a few minutes.
 email: ""
 password: ""
+# If the password has a " or a \\ in it, put single quotes around it instead.
 # Only needed with more than one dog: the dog's name in Sniffr.
 dog: ""
 """
@@ -63,7 +64,12 @@ def load_config(path: Path) -> dict[str, str]:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(DEFAULT_CONFIG, encoding="utf-8")
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        data = None  # never pass the error on: its text quotes the line, which can be the password
+    if not isinstance(data, dict):
+        return {"email": "", "password": "", "dog": "", "broken": "yes"}
     return {k: str(data.get(k) or "").strip() if k != "password" else str(data.get(k) or "") for k in ("email", "password", "dog")}
 
 

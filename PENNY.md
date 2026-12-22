@@ -248,5 +248,5 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
 - `penny/walks.py` + `calendar.py`: read-only `calendar.dog_walks` from the dog walker's app, Sniffr. No public feed exists, so
   it signs in as the customer and applies the same rules as Sniffr's Schedule page (weekly windows, moved, skipped and one-off
   walks). Sign-in: `config/view_assist/penny_sniffr.yaml` (made on first start). Reads every 20 minutes. Attribute `status`:
-  not set up / ok / sign-in refused (stops until the file changes) / not answering / answer not understood.
+  not set up / file has a typo / ok / sign-in refused (stops until the file changes) / not answering / answer not understood.
 - Tests: `penny/tests/test_walks.py`.

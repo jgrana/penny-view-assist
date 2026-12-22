@@ -124,6 +124,13 @@ def test_config_is_made_once_and_blank_means_off(tmp_path):
     assert W.load_config(p) == {"email": "a@b.c", "password": "x y ", "dog": ""}
 
 
+def test_a_typo_in_the_file_never_shows_the_password(tmp_path):
+    p = tmp_path / "penny_sniffr.yaml"
+    p.write_text('email: "a@b.c"\npassword: "se"cret\\"\n')
+    got = W.load_config(p)
+    assert got["broken"] and "cret" not in str(got)
+
+
 async def test_hush_sends_the_stop_after_the_hello(hass, monkeypatch):  # noqa: F811
     sys.modules.setdefault("va.const", SimpleNamespace(DOMAIN="view_assist"))
     H = _module("hush")
