@@ -24,10 +24,11 @@ from scipy.signal import resample_poly
 
 HERE = Path(__file__).resolve().parent
 WORK = Path(os.environ.get("WORK", Path.home() / "penny-wakeword"))
-AREA, RUNS = WORK / "real_work", WORK / "real_runs"
+AREA, RUNS = WORK / "real_work", WORK / os.environ.get("RUNS", "real_runs")
 CURRENT = HERE.parents[1] / "custom_components/view_assist/penny/wakewords/hey_penny.tflite"
 RATE, FOLDS, STEPS = 16000, 4, int(os.environ.get("STEPS", 20000))
-CUTOFFS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.97)
+STRICT = float(os.environ.get("STRICT", 20))  # how much a false wake counts against a missed one while training
+CUTOFFS = (0.7, 0.8, 0.9, 0.95, 0.97, 0.98, 0.985, 0.99)
 
 # What people say at home that begins or sounds like it, phone calls included
 SOUND_ALIKES = (
@@ -137,7 +138,7 @@ def train(fold):
             data(neg / "speech", 10.0, trunc="random"), data(neg / "dinner_party", 10.0, trunc="random"),
             data(neg / "no_speech", 5.0, trunc="random"), data(neg / "dinner_party_eval", 0.0, trunc="split"),
         ],
-        "training_steps": [STEPS, STEPS // 2], "positive_class_weight": [1, 1], "negative_class_weight": [20, 20],
+        "training_steps": [STEPS, STEPS // 2], "positive_class_weight": [1, 1], "negative_class_weight": [STRICT, STRICT],
         "learning_rates": [0.001, 0.0001], "batch_size": 128,
         "time_mask_max_size": [5, 5], "time_mask_count": [2, 2], "freq_mask_max_size": [5, 5], "freq_mask_count": [2, 2],
         "eval_step_interval": 500, "clip_duration_ms": 1500,
@@ -204,7 +205,7 @@ def score():
         s = np.array(list(r["scores"].values()))
         print(f"\n{name} ({len(s)} recordings)")
         for c, w in zip(CUTOFFS, r["false wakes per hour"], strict=True):
-            print(f"  cutoff {c:.2f}: heard {np.sum(s > c)} of {len(s)}, false wakes {w} an hour")
+            print(f"  cutoff {c:.3f}: heard {np.sum(s > c)} of {len(s)}, false wakes {w} an hour")
         print("  missed most:", ", ".join(f"{k.split('_')[-1][:-4]} {v}" for k, v in sorted(r["scores"].items(), key=lambda x: x[1])[:6]))
     (RUNS / "scores.json").write_text(json.dumps(result, indent=1))
 
