@@ -518,6 +518,22 @@ async def test_log_has_every_question_and_who_asked(house, tmp_path):
     assert [t["role"] for t in turns] == ["user", "assistant", "user", "assistant"] and turns[0]["speaker"] == "john"
 
 
+async def test_notes_of_background_work_are_not_shown_as_answers(house, monkeypatch):
+    from homeassistant.helpers import chat_session
+
+    shown = []
+    house.hass.bus.async_listen("penny_answer", callback(lambda e: shown.append(e.data["answer"])))
+    monkeypatch.setattr(answers, "_satellites", lambda _hass: ["assist_satellite.wall"])
+    house.hass.states.async_set("assist_satellite.wall", "responding")
+    for agent, text in (("ai_task.penny_research", '{"title": "Curry"}'), ("conversation.claude", "Curry it is.")):
+        with (chat_session.async_get_chat_session(house.hass, None, context=Context()) as session,
+              conversation.async_get_chat_log(house.hass, session) as log):
+            log.async_add_user_content(conversation.UserContent("x"))
+            log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=agent, content=text))
+    await house.hass.async_block_till_done()
+    assert shown == ["Curry it is."]
+
+
 def test_recordings_stay_out_of_the_backed_up_config_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(voice.wake_samples, "SHARE", tmp_path / "share")
     assert voice.wake_samples.folder(tmp_path) == tmp_path / voice.wake_samples.FOLDER

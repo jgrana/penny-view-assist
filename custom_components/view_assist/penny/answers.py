@@ -105,6 +105,9 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
         agent_id = content.get("agent_id") or ""
         if not text or content.get("tool_calls") or agent_id in LOCAL_AGENTS:
             return
+        # Background work (research plans, the nightly memory review) uses AI tasks: notes to itself, not answers.
+        if agent_id.startswith("ai_task."):
+            return
         # Only when a wall satellite is the one talking, not the phone app or a test.
         if not any(
             (st := hass.states.get(mic)) and st.state in BUSY_STATES

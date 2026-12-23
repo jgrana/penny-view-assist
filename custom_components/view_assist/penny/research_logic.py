@@ -69,6 +69,26 @@ def relevant(text: str, query: str, limit: int = 1800) -> str:
     return "\n".join(lines[i] for i in sorted(picked)) or text[:limit]
 
 
+_NOT_A_PHOTO = re.compile(r"logo|icon|favicon|placeholder|default|sprite|blank|avatar|\.(?:svg|gif|ico)(?:$|\?)", re.I)
+
+
+def picture(metadata: Any) -> str:
+    """The photo a page offers for sharing (og:image), unless it looks like a logo. The wall loads it from the site."""
+    if not isinstance(metadata, dict):
+        return ""
+    for name in ("ogImage", "og:image", "og:image:secure_url", "twitter:image"):
+        value = metadata.get(name)
+        url = str((value[0] if isinstance(value, list) and value else value) or "").strip()
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            continue
+        if parts.scheme == "https" and parts.hostname and len(url) <= 1000 and not re.search(r"[\s\"'<>()\\\\]", url) \
+                and not _NOT_A_PHOTO.search(parts.path):
+            return url
+    return ""
+
+
 def add_pages(pages: list[dict[str, str]], results: list[dict[str, Any]], limit: int = MAX_PAGES) -> int:
     """Add search results we don't have yet. Returns how many were added."""
     seen = {_key(p["url"]) for p in pages}
@@ -82,7 +102,11 @@ def add_pages(pages: list[dict[str, str]], results: list[dict[str, Any]], limit:
         if len(text) < 80:
             continue
         seen.add(_key(url))
-        pages.append({"url": url, "title": str(r.get("title") or host)[:160], "text": text})
+        page = {"url": url, "title": str(r.get("title") or host)[:160], "text": text}
+        image = picture(r.get("metadata"))
+        if image and image not in {p.get("image") for p in pages}:  # the same one twice is the site's own banner
+            page["image"] = image
+        pages.append(page)
         added += 1
     return added
 
@@ -130,7 +154,8 @@ def report_prompt(question: str, today: str, home: str, pages: list[dict[str, st
 def cited(report: str, pages: list[dict[str, str]]) -> list[dict[str, Any]]:
     """The pages the write-up points at, with their numbers; all of them if it cites none."""
     nums = {int(n) for group in re.findall(r"\[([\d,\s]+)\]", report) for n in re.findall(r"\d+", group)}
-    rows = [{"n": n, "title": p["title"], "url": p["url"]} for n, p in enumerate(pages, 1)]
+    rows = [{"n": n, "title": p["title"], "url": p["url"], **({"image": p["image"]} if p.get("image") else {})}
+            for n, p in enumerate(pages, 1)]
     return [r for r in rows if r["n"] in nums] or rows
 
 

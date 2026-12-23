@@ -229,6 +229,17 @@ def test_logic():
     assert [s["n"] for s in logic.cited("a [1, 3] b [9]", [{"title": "t", "url": "u"}] * 3)] == [1, 3]
 
 
+def test_pictures():
+    ok = "https://cdn.a.com/curry.jpg?w=1200"
+    assert logic.picture({"ogImage": ok}) == ok and logic.picture({"og:image": [ok]}) == ok
+    for bad in (None, {}, {"ogImage": "http://a.com/x.jpg"}, {"ogImage": "javascript:alert(1)"}, {"ogImage": "https://a.com/site-logo.png"},
+                {"ogImage": "https://a.com/x.svg"}, {"ogImage": "https://a.com/x.jpg') url('y"}, {"ogImage": "https://[bad"}):
+        assert logic.picture(bad) == ""
+    text, pages = "word " * 50, []
+    logic.add_pages(pages, [{"url": f"https://a.com/{i}", "markdown": text, "metadata": {"ogImage": u}} for i, u in enumerate([ok, ok, ""])])
+    assert [s.get("image") for s in logic.cited("a [1] b [2]", pages)] == [ok, None]
+
+
 def test_changelog_titles():
     t = changes_mod.tidy_title
     assert t("Penny 1.74.0-penny.31: the Next event says when first") == ("penny.31", "The Next event says when first")
