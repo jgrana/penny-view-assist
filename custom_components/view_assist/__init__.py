@@ -21,6 +21,7 @@ from .penny import memory as penny_memory
 from .penny import pantry as penny_pantry
 from .penny import recipes as penny_recipes
 from .penny import research as penny_research
+from .penny import selftest as penny_selftest
 from .penny import camera_relay as penny_camera_relay
 from .penny import voice as penny_voice
 from .penny import wall_panel as penny_wall_panel
@@ -95,6 +96,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         penny_calendar_edit.async_setup(hass, entry)
         # Penny: stop talking (view_assist.penny_hush)
         penny_hush.async_setup(hass)
+        # Penny: test herself (sensor.penny_selftest, view_assist.penny_selftest)
+        await penny_selftest.async_setup(hass, entry)
         # Penny: the wall's home page, panel /penny
         await penny_wall_panel.async_setup(hass)
     else:

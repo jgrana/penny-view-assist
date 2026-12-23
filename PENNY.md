@@ -295,3 +295,10 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
 - `custom:penny-weather`: `dates` (one or two YYYY-MM-DD) shows those days instead of right now; `title`.
 - `custom:penny-agenda`: `date` (YYYY-MM-DD), `days` and `title`, so any day or a weekend; the same event on two calendars shows once.
 - `core/timers.py` `cancel_timer`: cancels every timer of an entity (or all). It returned after the first one.
+
+## 2026.7.0-penny.54 (2026-12-22)
+
+- `penny/silence.py`: Claude replies `(silence)` when what she heard clearly wasn't meant for her; `conversation.py` turns it into
+  an empty reply, `penny/answers.py` shows no bubble, and the log flags it `stayed_silent` for the weekly review.
+  Only for what a microphone heard, never for typed requests.
+- `penny/selftest.py`: `view_assist.penny_selftest` and `sensor.penny_selftest`. Cases in `/config/view_assist/penny_tests.yaml`.

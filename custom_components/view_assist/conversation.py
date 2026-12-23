@@ -17,7 +17,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .penny import house_replies as penny_house, memory as penny_memory
+from .penny import house_replies as penny_house, memory as penny_memory, silence as penny_silence
+from .penny.selftest import TESTING
 from .penny.voice import CURRENT, SAMPLE_TEXT, PennyVoice, async_get_voice
 from .typed import VAConfigEntry, VAType
 
@@ -97,6 +98,10 @@ class PennyAgent(conversation.ConversationEntity):
                 continue_conversation=reply[1],
             )
         prompt = f"{user_input.extra_system_prompt}\n{TALK}" if user_input.extra_system_prompt else TALK
+        # What is typed is always meant for her; what a microphone hears isn't.
+        spoken = run is not None or TESTING.get()
+        if spoken:
+            prompt = f"{prompt}\n{penny_silence.PROMPT}"
         if known := penny_memory.prompt_for(self.hass):
             prompt = f"{prompt}\n{known}"
         if run is not None and (line := self._voice.line_for(run, user_input.conversation_id)):
@@ -120,6 +125,10 @@ class PennyAgent(conversation.ConversationEntity):
             _LOGGER.warning("Penny: %s", (result.response.speech.get("plain", {}).get("speech") or "")[:500])
             result.response.async_set_speech(SORRY)
             return result
-        if run is not None and not result.continue_conversation:
+        if spoken and penny_silence.is_silence(result.response.speech.get("plain", {}).get("speech")):
+            result.response.async_set_speech("")
+            result.continue_conversation = False
+            return result
+        if spoken and not result.continue_conversation:
             result.continue_conversation = asks(result.response.speech.get("plain", {}).get("speech") or "")
         return result

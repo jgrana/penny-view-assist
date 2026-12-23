@@ -30,6 +30,8 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from .selftest import TESTING
+from .silence import is_silence
 from .voice import CURRENT as VOICE
 
 _LOGGER = logging.getLogger(__name__)
@@ -132,6 +134,9 @@ def summarize(rows: list[dict[str, Any]], problems_only: bool = False, limit: in
         flags = c["flags"]
         if users and not answers:
             flags.append("no_answer")
+        # She decided it wasn't meant for her. Worth a look: was it?
+        if any(is_silence(t["text"]) for t in answers):
+            flags.append("stayed_silent")
         if any(APOLOGY.search(t.get("text", "")) for t in answers):
             flags.append("apology_or_error")
         if any(re.search(r"\b(error|exception|failed|not found|invalid)\b", str(t.get("result", "")), re.I)
@@ -207,6 +212,8 @@ def async_setup(hass: HomeAssistant, entry: Any) -> None:
 
     @callback
     def on_chat_log(conversation_id: str, event_type: Any, data: dict[str, Any]) -> None:
+        if TESTING.get():
+            return  # Penny testing herself (penny/selftest.py)
         if event_type == ChatLogEventType.CREATED:
             latest["cid"] = conversation_id
             # The first question comes with the new chat log, not as an event of its own.

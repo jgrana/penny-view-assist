@@ -526,3 +526,18 @@ penny_memory:
     who:
       description: "who said it"
       selector: { text: }
+
+penny_selftest:
+  name: "Penny: test herself"
+  description: "Sends the requests in /config/view_assist/penny_tests.yaml through the voice pipeline, silently, and checks the answers. The outcome is in sensor.penny_selftest."
+  fields:
+    action:
+      default: run
+      selector: { select: { options: [run, stop] } }
+    group:
+      description: "fast (free), claude, writes (changes things and puts them back), weekly (fast and claude), all"
+      default: weekly
+      selector: { select: { options: [fast, claude, writes, weekly, all] } }
+    only:
+      description: "Only cases whose name matches this"
+      selector: { text: }

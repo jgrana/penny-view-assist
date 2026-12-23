@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from ..typed import VAConfigEntry, VAType
+from .silence import is_silence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ def async_setup(hass: HomeAssistant, entry: VAConfigEntry) -> None:
             return
         text = content.get("content")
         agent_id = content.get("agent_id") or ""
-        if not text or content.get("tool_calls") or agent_id in LOCAL_AGENTS:
+        if not text or content.get("tool_calls") or agent_id in LOCAL_AGENTS or is_silence(str(text)):
             return
         # Background work (research plans, the nightly memory review) uses AI tasks: notes to itself, not answers.
         if agent_id.startswith("ai_task."):

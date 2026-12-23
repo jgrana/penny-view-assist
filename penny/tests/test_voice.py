@@ -308,7 +308,7 @@ async def test_requests_work_without_the_app(house, app, monkeypatch, trouble, c
     if trouble == "gone":
         house.voice.app = "http://127.0.0.1:1"
     assert await house.say("what is on my list") == ("answer to what is on my list", False, "what is on my list")
-    assert house.claude.told[-1][1] == penny_conversation.TALK and sensor(house).state == "unknown"
+    assert house.claude.told[-1][1] == f"{penny_conversation.TALK}\n{SILENCE.PROMPT}" and sensor(house).state == "unknown"
     assert "no answer from the app" in caplog.text
     assert (await house.say("learn my voice, I'm John"))[0].startswith("Okay John" if trouble != "gone" else "Sorry, my voice")
 
@@ -542,6 +542,78 @@ async def test_an_error_is_not_read_out(house):
     house.claude.reply = HomeAssistantError("Error code: 400 - {'type': 'error', 'error': {}}")
     said, listens, _ = await house.say("Make a sticky note.")
     assert said == penny_conversation.SORRY and not listens
+
+
+SILENCE = sys.modules["pv.penny.silence"]
+SELFTEST = sys.modules["pv.penny.selftest"]
+
+
+async def test_talk_that_is_not_for_her_gets_no_answer(house, monkeypatch):
+    shown = []
+    house.hass.bus.async_listen("penny_answer", callback(lambda e: shown.append(e.data["answer"])))
+    monkeypatch.setattr(answers, "_satellites", lambda _hass: ["assist_satellite.wall"])
+    house.hass.states.async_set("assist_satellite.wall", "processing")
+    for reply in ("(silence)", " (Silence). ", "(silence) Was that a question?"):
+        house.claude.reply = reply
+        assert (await house.say("Right. Yeah."))[:2] == ("", False)
+    assert SILENCE.TOKEN in house.claude.told[-1][1]
+    for reply in ("Silence is golden.", "The silence setting is off."):
+        house.claude.reply = reply
+        assert (await house.say("Play some silence."))[0] == reply
+    await house.hass.async_block_till_done()
+    assert shown == ["Silence is golden.", "The silence setting is off."]
+
+
+async def test_typed_requests_are_never_ignored(house):
+    house.claude.reply = "Yes?"
+    await house.typed("Right. Yeah.")
+    assert SILENCE.TOKEN not in (house.claude.told[-1][1] or "")
+
+
+async def test_selftest_runs_the_real_pipeline(house, tmp_path):
+    await house.say("hello")  # makes the pipeline
+    hass = house.hass
+    log = tmp_path / "penny" / "conversations"
+    await asyncio.sleep(0.5)  # the log is written in the background
+    lines = sum(len(f.read_text().splitlines()) for f in log.glob("*.jsonl"))
+    (tmp_path / "view_assist" / "penny_tests.yaml").write_text("""
+marker: zebra
+cases:
+  - {name: fine, say: "good question", says: "answer to good", listens: false}
+  - {name: wrong, say: "bad question", says: "nothing like it", max: 5}
+  - {name: two turns, turns: [{say: "one", says: one}, {say: "two", says: two}]}
+  - {name: unknown phrase, say: "xyzzy", match: HassTurnOn}
+""")
+    test = SELFTEST.SelfTest(hass)
+    started = await test.handle(types.SimpleNamespace(data={"action": "run", "group": "all"}))
+    assert started == {"started": True, "cases": 4}
+    await test.task
+    state = hass.states.get(SELFTEST.SENSOR)
+    assert state.state == "failed" and state.attributes["done"] == 4
+    assert [f["name"] for f in state.attributes["failed"]] == ["wrong", "unknown phrase"]
+    assert house.claude.history[0] == ("user", "one")  # the same conversation
+    await asyncio.sleep(0.5)
+    after = [x for f in log.glob("*.jsonl") for x in f.read_text().splitlines()]
+    assert len(after) == lines, after  # not in the log
+
+
+def test_selftest_judges_answers():
+    good = {"answer": "It's 40 degrees.", "local": True, "listens": False, "card": True, "tools": [], "seconds": 0.1}
+    judge = SELFTEST.problems
+    assert judge({"fast": True, "says": ["degrees"], "card": True, "max": 1}, good) == []
+    assert judge({"fast": True}, {**good, "local": False}) == ["went to Claude"]
+    assert judge({"silent": True}, good) == ["should have stayed silent"]
+    assert judge({}, {**good, "answer": ""}) == ["said nothing"]
+    assert judge({"silent": True}, {**good, "answer": ""}) == []
+    assert judge({}, {**good, "tools": ["intent__schedule_command"]}) == ["used schedule_command"]
+    assert judge({"match": "HassTurnOn", "targets": "light.a"}, {"intent": "HassTurnOn", "targets": ["light.b"]})
+    assert judge({"says": "x"}, {"error": "boom"}) == ["error: boom"]
+
+
+def test_selftest_refuses_a_typo_in_the_cases(tmp_path):
+    (tmp_path / "t.yaml").write_text("cases: [{name: a, say: b, sais: c}]")
+    with pytest.raises(ValueError, match="sais"):
+        SELFTEST.load(tmp_path / "t.yaml")
 
 
 def test_recordings_stay_out_of_the_backed_up_config_folder(tmp_path, monkeypatch):
