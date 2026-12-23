@@ -259,6 +259,14 @@ are changed or deleted. Penny Beacon hides marked events, since the wall already
 `calendar.dog_walks` attribute `copy`: off / ok / not updated / not found.
 
 
+## Changing calendar events (2026-12-22)
+
+`penny/calendar_edit.py`, service `view_assist.penny_calendar`: move an event to another calendar, change its title, time or
+place, delete it (only after the person has answered), and undo. The new event is added and seen on the calendar before the old
+one is deleted. Repeating events and dog walks are refused. Removed events are kept 30 days. Tests: `penny/tests/test_calendar_edit.py`.
+
+Saying "Stop" also closes the speech bubble: `pennyCutOff` in `penny_cards.js` notices that she stopped too soon to have finished.
+
 ## Replies the house gave itself (2026-12-22)
 
 `penny/house_replies.py`: quick commands and voice lessons are answered without Claude but stay in the same conversation, so

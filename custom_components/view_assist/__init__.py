@@ -15,6 +15,7 @@ from .helpers import get_integration_entries, get_master_config_entry, is_first_
 from .penny import answers as penny_answers
 from .penny import changes as penny_changes
 from .penny import conversation_log as penny_conversation_log
+from .penny import calendar_edit as penny_calendar_edit
 from .penny import hush as penny_hush
 from .penny import memory as penny_memory
 from .penny import pantry as penny_pantry
@@ -90,6 +91,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         await penny_voice.async_setup(hass, entry)
         # Penny: let go2rtc relay Nest cameras to the wall (old camera/web_rtc_offer command)
         penny_camera_relay.async_setup(hass)
+        # Penny: move, change and delete calendar events (view_assist.penny_calendar)
+        penny_calendar_edit.async_setup(hass, entry)
         # Penny: stop talking (view_assist.penny_hush)
         penny_hush.async_setup(hass)
         # Penny: the wall's home page, panel /penny
