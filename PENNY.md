@@ -266,6 +266,9 @@ Claude used to "correct" them ("I don't have a way to save a voice profile"). Be
 taken out of its history, and one note says what was asked, what the house answered and that it really happened. The
 conversation log keeps every line. Tests: `test_claude_does_not_doubt_*` in `penny/tests/test_voice.py`.
 
+Also in `conversation.py`: Penny listens on after a reply with a question anywhere in it (Home Assistant only does when the
+last character is a question mark), and Claude is told that nothing happens after a reply, so it acts now or asks last (`TALK`).
+
 ## Family memory (2026.7.0-penny.45)
 
 `penny/memory.py`: a list of lasting facts in Home Assistant's storage (`.storage/view_assist.penny_memory`), never in a repo.

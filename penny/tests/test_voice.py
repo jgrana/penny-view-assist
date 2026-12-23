@@ -146,16 +146,16 @@ class Claude(conversation.ConversationEntity):
     _attr_supports_streaming = True
 
     def __init__(self):
-        self.told = []
+        self.told, self.reply = [], None
 
     async def _async_handle_message(self, user_input, chat_log):
         self.told.append((user_input.text, user_input.extra_system_prompt))
         self.history = [(c.role, c.content) for c in chat_log.content if c.role != "system"]
         self.tools = [t.tool_name for c in chat_log.content if c.role == "assistant" for t in c.tool_calls or []]
-        chat_log.async_add_assistant_content_without_tools(
-            conversation.AssistantContent(agent_id=self.entity_id, content=f"answer to {user_input.text}"))
+        reply = self.reply or f"answer to {user_input.text}"
+        chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=reply))
         response = intent.IntentResponse(language=user_input.language)
-        response.async_set_speech(f"answer to {user_input.text}")
+        response.async_set_speech(reply)
         return conversation.ConversationResult(response=response, conversation_id=chat_log.conversation_id)
 
 
@@ -306,7 +306,7 @@ async def test_requests_work_without_the_app(house, app, monkeypatch, trouble, c
     if trouble == "gone":
         house.voice.app = "http://127.0.0.1:1"
     assert await house.say("what is on my list") == ("answer to what is on my list", False, "what is on my list")
-    assert house.claude.told[-1][1] is None and sensor(house).state == "unknown"
+    assert house.claude.told[-1][1] == penny_conversation.TALK and sensor(house).state == "unknown"
     assert "no answer from the app" in caplog.text
     assert (await house.say("learn my voice, I'm John"))[0].startswith("Okay John" if trouble != "gone" else "Sorry, my voice")
 
@@ -327,7 +327,7 @@ async def test_speech_errors_come_through(house):
 async def test_typed_requests_are_passed_on_as_they_are(house):
     await house.say("hello penny how are you", JOHN)
     assert await house.typed("what is on my list") == "answer to what is on my list"
-    assert house.claude.told[-1] == ("what is on my list", None)
+    assert house.claude.told[-1] == ("what is on my list", penny_conversation.TALK)
     assert "at the wall" in await house.typed("learn my voice")
 
 
@@ -354,6 +354,19 @@ async def test_learning_a_voice(house, app):
     said, more, _ = await house.say("learn Steph's voice", GUEST)
     assert said.startswith("I already know Steph's voice") and not more
     assert (await house.say("what is next", STEPH))[0] == "answer to what is next"
+
+
+@pytest.mark.parametrize(("reply", "listens"), [
+    ("Which day should I put the eyebrow wax on? I'll use tomorrow, Wednesday, unless you tell me otherwise.", True),
+    ("Sure, what's the event, and when is it? Let me know the date and which calendar.", True),
+    ("Which day?", True),
+    ("Eyebrow wax is on the family calendar tomorrow at 1.", False),
+    ('Added "Dinner at Mom\'s?" to Friday.', False),
+])
+async def test_penny_keeps_listening_after_any_question(house, reply, listens):
+    house.claude.reply = reply
+    assert (await house.say("eyebrow wax at one", STEPH))[:2] == (reply, listens)
+    assert "Nothing happens after you finish a reply" in house.claude.told[-1][1]
 
 
 async def test_claude_does_not_doubt_a_voice_lesson(house, app):

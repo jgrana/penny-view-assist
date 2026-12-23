@@ -69,6 +69,7 @@ REMEMBER_SECONDS = 180  # a short "yes" in the same conversation is still the sa
 SAMPLES = 10
 LEARN_SECONDS = 90  # without a new sentence, recording ends
 MAX_MISSES = 3
+MAX_PRACTICE_MISSES = 6  # a room with other people in it makes for more of them
 SAMPLE_TEXT = "Voice sample"  # stands in for the words of a sample, so no automation can act on them
 
 DEFAULT_CONFIG = """\
@@ -425,8 +426,10 @@ class PennyVoice:
             self.learning = None
             return "Sorry, I couldn't save that.", False
         if not outcome.get("added"):
-            return self._miss(learning, f"{'Just the two words' if outcome.get('reason') == 'long' else 'I missed that'}: {how}.",
-                              "practice your name")
+            missed = "I missed that"
+            if outcome.get("reason") == "long":
+                missed = "I heard more than that. Wait for the room to be quiet, then only the two words" if learning.misses else "Just the two words"
+            return self._miss(learning, f"{missed}: {how}.", "practice your name")
         learning.samples += 1
         learning.misses = 0
         learning.until = time.monotonic() + LEARN_SECONDS
@@ -440,7 +443,7 @@ class PennyVoice:
     def _miss(self, learning: Learning, say: str, again: str = "learn my voice") -> tuple[str, bool]:
         learning.misses += 1
         learning.until = time.monotonic() + LEARN_SECONDS
-        if learning.misses >= MAX_MISSES:
+        if learning.misses >= (MAX_PRACTICE_MISSES if learning.wake else MAX_MISSES):
             self.learning = None
             return f"Let's try again another time. Say \"{again}\" to carry on.", False
         return say, True

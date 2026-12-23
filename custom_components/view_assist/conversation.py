@@ -7,6 +7,7 @@ configured agent. It also answers "learn my voice" itself.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from homeassistant.components import conversation
@@ -18,6 +19,25 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .penny import house_replies as penny_house, memory as penny_memory
 from .penny.voice import CURRENT, SAMPLE_TEXT, PennyVoice, async_get_voice
 from .typed import VAConfigEntry, VAType
+
+
+# Told to Claude with every request. Without it: "Which day? I'll use tomorrow unless you tell me otherwise", and
+# then nothing was added and nobody was listening.
+TALK = (
+    "Nothing happens after you finish a reply, and nobody hears a change of plan. So never say what you will do "
+    "unless told otherwise, and never sound as if something is done when no tool did it. If you have what you need, do it "
+    "now and say what you did, with the day for anything on a calendar. If something you need is missing, or you are "
+    "offering to do something, ask one short question and make it the very last thing you say."
+)
+_QUOTED = re.compile(r'"[^"]*"|“[^”]*”')
+
+
+def asks(speech: str) -> bool:
+    """Is there a question in this reply, anywhere? Titles in quotes don't count.
+
+    Home Assistant only listens on when the last character is a question mark.
+    """
+    return "?" in _QUOTED.sub("", speech)
 
 
 async def async_setup_entry(
@@ -70,15 +90,15 @@ class PennyAgent(conversation.ConversationEntity):
                 conversation_id=user_input.conversation_id,
                 continue_conversation=reply[1],
             )
-        prompt = user_input.extra_system_prompt
+        prompt = f"{user_input.extra_system_prompt}\n{TALK}" if user_input.extra_system_prompt else TALK
         if known := penny_memory.prompt_for(self.hass):
-            prompt = f"{prompt}\n{known}" if prompt else known
+            prompt = f"{prompt}\n{known}"
         if run is not None and (line := self._voice.line_for(run, user_input.conversation_id)):
-            prompt = f"{prompt}\n{line}" if prompt else line
+            prompt = f"{prompt}\n{line}"
         # What the house did itself (quick commands, voice lessons), so Claude doesn't "correct" it.
         if house := penny_house.prompt_for(self.hass, user_input.conversation_id, self._voice.agent, SAMPLE_TEXT):
-            prompt = f"{prompt}\n{house}" if prompt else house
-        return await conversation.async_converse(
+            prompt = f"{prompt}\n{house}"
+        result = await conversation.async_converse(
             self.hass,
             user_input.text,
             user_input.conversation_id,
@@ -89,3 +109,6 @@ class PennyAgent(conversation.ConversationEntity):
             satellite_id=user_input.satellite_id,
             extra_system_prompt=prompt,
         )
+        if run is not None and not result.continue_conversation:
+            result.continue_conversation = asks(result.response.speech.get("plain", {}).get("speech") or "")
+        return result
