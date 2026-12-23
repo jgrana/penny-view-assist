@@ -98,6 +98,7 @@ class PennyAgent(conversation.ConversationEntity):
         # What the house did itself (quick commands, voice lessons), so Claude doesn't "correct" it.
         if house := penny_house.prompt_for(self.hass, user_input.conversation_id, self._voice.agent, SAMPLE_TEXT):
             prompt = f"{prompt}\n{house}"
+        penny_house.forget_thinking(self.hass, user_input.conversation_id)
         result = await conversation.async_converse(
             self.hass,
             user_input.text,

@@ -60,6 +60,39 @@ def split(content: list[Any], agent: str) -> tuple[list[Any], list[tuple[str, st
     return keep + content[asked[-1] :], house
 
 
+def without_thinking(content: list[Any]) -> list[Any]:
+    """The same history, without Claude's saved thinking.
+
+    Anthropic ties a thinking block to the system prompt it was written under, and Penny's changes between requests
+    (who is speaking, what the house did, what she remembers). Sent back later, the whole request is refused with
+    "Invalid signature in thinking block". What Claude said and did stays.
+    """
+    kept = []
+    for c in content:
+        if c.role == "assistant":
+            native = getattr(c, "native", None)
+            for name in ("thinking_signature", "redacted_thinking"):
+                if getattr(native, name, None) is not None:
+                    setattr(native, name, None)
+            # A reply that was only thinking would leave an empty message, which is refused too.
+            if not (c.content and c.content.strip()) and not c.tool_calls:
+                continue
+        kept.append(c)
+    return kept
+
+
+@callback
+def forget_thinking(hass: HomeAssistant, conversation_id: str | None) -> None:
+    """Before a new request: drop the thinking of the earlier ones in this conversation."""
+    if not conversation_id or not (log := _find_log(hass, conversation_id)):
+        return
+    history = without_thinking(log.content)
+    if len(history) != len(log.content):
+        if isinstance(getattr(log, "turn_start", None), int):
+            log.turn_start = max(0, log.turn_start - (len(log.content) - len(history)))
+        log.content[:] = history
+
+
 @callback
 def prompt_for(hass: HomeAssistant, conversation_id: str | None, agent: str, sample_text: str) -> str | None:
     """Take the house's exchanges out of Claude's history; returns what to tell it about them."""
