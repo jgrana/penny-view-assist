@@ -150,6 +150,8 @@ class Claude(conversation.ConversationEntity):
 
     async def _async_handle_message(self, user_input, chat_log):
         self.told.append((user_input.text, user_input.extra_system_prompt))
+        self.history = [(c.role, c.content) for c in chat_log.content if c.role != "system"]
+        self.tools = [t.tool_name for c in chat_log.content if c.role == "assistant" for t in c.tool_calls or []]
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=self.entity_id, content=f"answer to {user_input.text}"))
         response = intent.IntentResponse(language=user_input.language)
@@ -352,6 +354,42 @@ async def test_learning_a_voice(house, app):
     said, more, _ = await house.say("learn Steph's voice", GUEST)
     assert said.startswith("I already know Steph's voice") and not more
     assert (await house.say("what is next", STEPH))[0] == "answer to what is next"
+
+
+async def test_claude_does_not_doubt_a_voice_lesson(house, app):
+    await house.say("learn my voice", STEPH)
+    await house.say("Steph", STEPH, new=False)
+    for _ in range(voice.SAMPLES):
+        said = (await house.say("whatever", STEPH, new=False))[0]
+    assert said == "All done. I know your voice now, Steph."
+    await house.say("what is on tomorrow", STEPH, new=False)
+    told = house.claude.told[-1][1]
+    assert said in told and "never correct" in told and "Got it, 9" not in told and voice.SAMPLE_TEXT not in told
+    assert house.claude.history == [("user", "what is on tomorrow")]
+    # The next request still knows, and Claude's own answers stay in its history.
+    await house.say("and the day after", STEPH, new=False)
+    assert said in house.claude.told[-1][1]
+    assert house.claude.history == [("user", "what is on tomorrow"), ("assistant", "answer to what is on tomorrow"), ("user", "and the day after")]
+    # A new conversation starts clean.
+    await house.say("hello there", STEPH)
+    assert "House:" not in (house.claude.told[-1][1] or "")
+
+
+async def test_claude_does_not_doubt_quick_commands(house):
+    from homeassistant.components.conversation import get_agent_manager
+
+    async def added(user_input, result):
+        return "Added milk to the shopping list."
+
+    unregister = get_agent_manager(house.hass).register_trigger(["add milk please"], added)
+    await house.say("what is for dinner", JOHN)
+    assert (await house.say("add milk please", JOHN, new=False))[0] == "Added milk to the shopping list."
+    await house.say("and what is for lunch", JOHN, new=False)
+    unregister()
+    told = house.claude.told[-1][1]
+    assert 'Asked: "add milk please" House: "Added milk to the shopping list."' in told
+    assert house.claude.history == [("user", "what is for dinner"), ("assistant", "answer to what is for dinner"), ("user", "and what is for lunch")]
+    assert house.claude.tools == []
 
 
 async def test_stopping_and_resuming(house, app):

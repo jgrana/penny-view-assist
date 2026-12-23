@@ -1,7 +1,8 @@
 """Penny's conversation agent: Claude, told who is speaking (penny/voice.py).
 
 It adds what Penny remembers about the family (penny/memory.py) and, for a spoken request, one line about who is
-speaking, and passes everything on to the configured agent. It also answers "learn my voice" itself.
+speaking, says what the house answered without it (penny/house_replies.py), and passes everything on to the
+configured agent. It also answers "learn my voice" itself.
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .penny import memory as penny_memory
-from .penny.voice import CURRENT, PennyVoice, async_get_voice
+from .penny import house_replies as penny_house, memory as penny_memory
+from .penny.voice import CURRENT, SAMPLE_TEXT, PennyVoice, async_get_voice
 from .typed import VAConfigEntry, VAType
 
 
@@ -74,6 +75,9 @@ class PennyAgent(conversation.ConversationEntity):
             prompt = f"{prompt}\n{known}" if prompt else known
         if run is not None and (line := self._voice.line_for(run, user_input.conversation_id)):
             prompt = f"{prompt}\n{line}" if prompt else line
+        # What the house did itself (quick commands, voice lessons), so Claude doesn't "correct" it.
+        if house := penny_house.prompt_for(self.hass, user_input.conversation_id, self._voice.agent, SAMPLE_TEXT):
+            prompt = f"{prompt}\n{house}" if prompt else house
         return await conversation.async_converse(
             self.hass,
             user_input.text,

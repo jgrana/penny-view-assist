@@ -258,6 +258,14 @@ Tests: `penny/tests/test_changes.py` (how to run them is at the top of the file)
 are changed or deleted. Penny Beacon hides marked events, since the wall already shows the walks themselves.
 `calendar.dog_walks` attribute `copy`: off / ok / not updated / not found.
 
+
+## Replies the house gave itself (2026-12-22)
+
+`penny/house_replies.py`: quick commands and voice lessons are answered without Claude but stay in the same conversation, so
+Claude used to "correct" them ("I don't have a way to save a voice profile"). Before each request goes to Claude they are
+taken out of its history, and one note says what was asked, what the house answered and that it really happened. The
+conversation log keeps every line. Tests: `test_claude_does_not_doubt_*` in `penny/tests/test_voice.py`.
+
 ## Family memory (2026.7.0-penny.45)
 
 `penny/memory.py`: a list of lasting facts in Home Assistant's storage (`.storage/view_assist.penny_memory`), never in a repo.
