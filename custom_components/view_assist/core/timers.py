@@ -529,6 +529,7 @@ class TimerManager:
         elif cancel_all:
             timer_ids = self.store.timers.copy().keys()
 
+        cancelled = False
         if timer_ids:
             for timerid in timer_ids:
                 if (
@@ -548,9 +549,10 @@ class TimerManager:
                         if not timer_task.done():
                             timer_task.cancel()
 
-                    return True
+                    # Penny: this returned after the first one, so "cancel all timers" left the others running.
+                    cancelled = True
 
-        return False
+        return cancelled
 
     def get_timers(
         self,

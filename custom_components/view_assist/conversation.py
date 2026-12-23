@@ -7,6 +7,7 @@ configured agent. It also answers "learn my voice" itself.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Literal
 
@@ -20,6 +21,11 @@ from .penny import house_replies as penny_house, memory as penny_memory
 from .penny.voice import CURRENT, SAMPLE_TEXT, PennyVoice, async_get_voice
 from .typed import VAConfigEntry, VAType
 
+
+_LOGGER = logging.getLogger(__name__)
+
+# Said instead of the raw error, which is a page of code read aloud.
+SORRY = "Sorry, something went wrong on my side. Please ask me again."
 
 # Told to Claude with every request. Without it: "Which day? I'll use tomorrow unless you tell me otherwise", and
 # then nothing was added and nobody was listening.
@@ -110,6 +116,10 @@ class PennyAgent(conversation.ConversationEntity):
             satellite_id=user_input.satellite_id,
             extra_system_prompt=prompt,
         )
+        if result.response.response_type is intent.IntentResponseType.ERROR:
+            _LOGGER.warning("Penny: %s", (result.response.speech.get("plain", {}).get("speech") or "")[:500])
+            result.response.async_set_speech(SORRY)
+            return result
         if run is not None and not result.continue_conversation:
             result.continue_conversation = asks(result.response.speech.get("plain", {}).get("speech") or "")
         return result

@@ -152,6 +152,8 @@ class Claude(conversation.ConversationEntity):
         self.told.append((user_input.text, user_input.extra_system_prompt))
         self.history = [(c.role, c.content) for c in chat_log.content if c.role != "system"]
         self.tools = [t.tool_name for c in chat_log.content if c.role == "assistant" for t in c.tool_calls or []]
+        if isinstance(self.reply, Exception):
+            raise self.reply
         reply = self.reply or f"answer to {user_input.text}"
         chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=reply))
         response = intent.IntentResponse(language=user_input.language)
@@ -532,6 +534,14 @@ async def test_notes_of_background_work_are_not_shown_as_answers(house, monkeypa
             log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=agent, content=text))
     await house.hass.async_block_till_done()
     assert shown == ["Curry it is."]
+
+
+async def test_an_error_is_not_read_out(house):
+    from homeassistant.exceptions import HomeAssistantError
+
+    house.claude.reply = HomeAssistantError("Error code: 400 - {'type': 'error', 'error': {}}")
+    said, listens, _ = await house.say("Make a sticky note.")
+    assert said == penny_conversation.SORRY and not listens
 
 
 def test_recordings_stay_out_of_the_backed_up_config_folder(tmp_path, monkeypatch):

@@ -285,3 +285,13 @@ last character is a question mark), and Claude is told that nothing happens afte
 (penny-ai `ha/penny_memory.yaml`). Every night at 3:40 Claude reads what recognized voices said since the last review and adds
 or corrects lasting facts: at most six, each needs words that were really said, never deletes, skips unknown voices. Codes,
 passwords and card numbers are refused. Changes can be undone for 30 days. Tests: `penny/tests/test_memory.py`.
+
+## 2026.7.0-penny.51 and .52 (2026-12-22)
+
+- `penny/house_replies.py` `forget_thinking`: Claude's saved thinking from earlier requests is dropped before each new one.
+  Anthropic ties it to the system prompt it was written under, and ours changes between requests; sent back, the whole
+  request was refused ("Invalid signature in thinking block"). `penny/tests/test_house_replies.py`.
+- `conversation.py`: an error from the agent is logged and answered with one plain sentence, not read out.
+- `custom:penny-weather`: `dates` (one or two YYYY-MM-DD) shows those days instead of right now; `title`.
+- `custom:penny-agenda`: `date` (YYYY-MM-DD), `days` and `title`, so any day or a weekend; the same event on two calendars shows once.
+- `core/timers.py` `cancel_timer`: cancels every timer of an entity (or all). It returned after the first one.
