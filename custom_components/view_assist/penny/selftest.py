@@ -13,6 +13,7 @@ A case is one turn, or several in one conversation (`turns`). What a turn can ch
     card: true          a card is opened on the wall (script.penny_popup; it shows nothing while testing)
     tools / not_tools   what Claude used, by a part of the name
     max: 6              seconds
+    words: 30           words in the answer; WORDS when nothing is said about it
     match: HassTurnOn   only looks up what the phrase would do, does nothing (`targets`: entities it must be about)
 `group` picks cases: "fast" costs nothing, "claude" does, "writes" changes things and puts them back.
 
@@ -50,6 +51,9 @@ CASES = Path("view_assist") / "penny_tests.yaml"
 POPUP = "script.penny_popup"
 PIPELINE = "Penny"
 TURN_TIMEOUT = 60
+# She is heard, not read: about 25 seconds of talking, and nothing that only makes sense on a screen.
+WORDS = 65
+UNSPEAKABLE = re.compile(r"https?://|www\.|\*\*|^\s*[-*#|]\s|```|[{}<>]", re.M)
 QUIET_WAIT = 90
 # Never right, whatever the case says: these are lost at the next restart, or are heard in the whole house.
 NEVER_TOOLS = ("schedule_command", "broadcast")
@@ -65,7 +69,7 @@ class Busy(Exception):
 def load(path: Path) -> dict[str, Any]:
     """The cases file, checked: a typo in a check must not look like a pass."""
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    known = {"say", "fast", "says", "not_says", "silent", "listens", "card", "tools", "not_tools", "max", "match", "targets"}
+    known = {"say", "fast", "says", "not_says", "silent", "listens", "card", "tools", "not_tools", "max", "words", "match", "targets"}
     for case in data.get("cases") or []:
         if "name" not in case or not ("say" in case or "turns" in case):
             raise ValueError(f"A case needs a name and say or turns: {case}")
@@ -111,6 +115,10 @@ def problems(turn: dict[str, Any], got: dict[str, Any]) -> list[str]:
         out.append("went to Claude" if turn["fast"] else "was answered without Claude")
     out += [f"answer lacks /{p}/" for p in _list(turn.get("says")) if not re.search(p, text, re.I | re.S)]
     out += [f"answer has /{p}/" for p in _list(turn.get("not_says")) if re.search(p, text, re.I | re.S)]
+    if (n := len(text.split())) > (most := turn.get("words", WORDS)):
+        out.append(f"{n} words, more than {most}")
+    if bad := UNSPEAKABLE.search(text):
+        out.append(f"can't be said aloud: {bad.group().strip()}")
     if "listens" in turn and bool(turn["listens"]) != bool(got.get("listens")):
         out.append("doesn't keep listening" if turn["listens"] else "keeps listening")
     if turn.get("card") and not got.get("card"):

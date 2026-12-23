@@ -608,6 +608,9 @@ def test_selftest_judges_answers():
     assert judge({}, {**good, "tools": ["intent__schedule_command"]}) == ["used schedule_command"]
     assert judge({"match": "HassTurnOn", "targets": "light.a"}, {"intent": "HassTurnOn", "targets": ["light.b"]})
     assert judge({"says": "x"}, {"error": "boom"}) == ["error: boom"]
+    assert judge({}, {**good, "answer": "word " * 66}) == ["66 words, more than 65"]
+    assert judge({}, {**good, "answer": "See https://a.b"}) and judge({}, {**good, "answer": "**Done**"})
+    assert judge({}, {**good, "answer": "Milk - two bottles, 5 * 3"}) == []
 
 
 def test_selftest_refuses_a_typo_in_the_cases(tmp_path):
