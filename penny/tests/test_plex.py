@@ -51,10 +51,13 @@ def test_what_the_tv_can_play():
     def film(container, video, audio, extra=""):
         return pl.file_of(fromstring(f'<Video><Media container="{container}" videoCodec="{video}" audioCodec="{audio}"><Part key="/library/parts/1/2/file.{container}" size="9" container="{container}">{extra}</Part></Media></Video>'))
     good = film("mkv", "hevc", "eac3")
-    assert (good["direct"], good["mime"], good["size"]) == (True, "video/x-matroska", 9)
-    assert not film("mkv", "h264", "dca")["direct"]
-    assert not film("avi", "mpeg4", "mp3")["direct"]
-    assert film("mkv", "h264", "dca", '<Stream streamType="2" codec="ac3" selected="1"/>')["direct"]
+    assert (good["note"], good["mime"], good["size"]) == ("", "video/x-matroska", 9)
+    assert "without sound: it's DTS" in film("mkv", "h264", "dca")["note"]
+    assert "in AVI format" in film("avi", "mpeg4", "mp3")["note"]
+    assert film("mkv", "h264", "dca", '<Stream streamType="2" codec="ac3" selected="1"/>')["note"] == ""
+    two = '<Video type="movie" ratingKey="1">' + "".join(f'<Media container="mkv" videoCodec="h264" audioCodec="{a}"><Part key="/{a}" container="mkv"/></Media>' for a in ("dca", "ac3")) + "</Video>"
+    assert pl.file_of(fromstring(two))["key"] == "/ac3"
+    assert "tv_note" not in pl.compact(fromstring(two))
     assert pl.file_of(fromstring("<Video/>")) is None
 
 
@@ -76,3 +79,8 @@ def test_jumping():
            "<service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/upnp/control/AVTransport1</controlURL></service>"
            "</serviceList></device></root>")
     assert pl.transport_path(xml) == "/upnp/control/AVTransport1"
+
+
+def test_never_converts():
+    source = (SRC.parent / "plex.py").read_text()
+    assert "/video/:/transcode" not in source

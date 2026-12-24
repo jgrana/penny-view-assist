@@ -42,6 +42,8 @@ def compact(el: Element) -> dict[str, Any] | None:
         out["seen"] = _int(a.get("viewCount")) > 0
         out["progress"] = round(at / ms, 3) if ms and at else 0
         out["left_minutes"] = round((ms - at) / 60000) if ms and at else None
+        if (file := file_of(el)) and file["note"]:
+            out["tv_note"] = file["note"]
     if kind == "episode":
         out |= {"show": a.get("grandparentTitle") or "", "show_id": a.get("grandparentRatingKey"),
                 "season": _int(a.get("parentIndex")), "episode": _int(a.get("index"))}
@@ -106,20 +108,34 @@ DIRECT = {"container": {"mp4", "mov", "m4v", "mkv", "mpegts", "ts"}, "video": {"
 MIME = {"mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/mp4", "mkv": "video/x-matroska", "mpegts": "video/mp2t", "ts": "video/mp2t"}
 
 
+NAMES = {"dca": "DTS", "dts": "DTS", "truehd": "TrueHD", "vc1": "VC-1", "msmpeg4v3": "DivX"}
+
+
 def file_of(el: Element) -> dict[str, Any] | None:
-    """The file behind a film or episode, and whether a Samsung TV can play it as it is (no DTS or TrueHD sound)."""
+    """The file to send for a film or episode: of several versions, the first a Samsung TV can play as it is."""
+    first = None
     for media in el.findall("Media"):
         part = media.find("Part")
         if part is None or not part.attrib.get("key"):
             continue
         a = media.attrib
         kind = (part.attrib.get("container") or a.get("container") or "").lower()
+        video = (a.get("videoCodec") or "").lower()
         sound = next((s.attrib.get("codec", "") for s in part.findall("Stream") if s.attrib.get("streamType") == "2" and s.attrib.get("selected") == "1"),
                      a.get("audioCodec") or "").lower()
-        return {"key": part.attrib["key"], "size": _int(part.attrib.get("size")), "ms": _int(part.attrib.get("duration") or a.get("duration")), "container": kind, "mime": MIME.get(kind, "video/mp4"),
-                "video": (a.get("videoCodec") or "").lower(), "audio": sound,
-                "direct": kind in DIRECT["container"] and (a.get("videoCodec") or "").lower() in DIRECT["video"] and sound in DIRECT["audio"]}
-    return None
+        note = ""
+        if kind and kind not in DIRECT["container"]:
+            note = f"The TV may not play this one: it's in {kind.upper()} format."
+        elif video and video not in DIRECT["video"]:
+            note = f"The TV may not play this one: its picture is {NAMES.get(video, video.upper())}."
+        elif sound not in DIRECT["audio"]:
+            note = f"The TV may play this one without sound: it's {NAMES.get(sound, sound.upper())}."
+        found = {"key": part.attrib["key"], "size": _int(part.attrib.get("size")), "ms": _int(part.attrib.get("duration") or a.get("duration")),
+                 "container": kind, "mime": MIME.get(kind, "video/mp4"), "video": video, "audio": sound, "note": note}
+        if not note:
+            return found
+        first = first or found
+    return first
 
 
 def wake_addresses(host: str) -> list[str]:

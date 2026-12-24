@@ -319,14 +319,16 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
   (`http://<tv>:8001/api/v2/`, PowerState) right before pressing, gives up after 6 seconds and waits 12 before trying again. A TV
   that doesn't answer at all gets the wake packet.
 
-## 2026.7.0-penny.60 to .63 (2026-12-24)
+## 2026.7.0-penny.60 to .64 (2026-12-24)
 
 - `penny/plex.py` plays by sending the video to the TV itself (DLNA, Home Assistant's `dlna_dmr` entry for the TV, found by its address).
   Plex's app on the TV lists itself nowhere and has no "Advertise as player" setting, so it can't be told to play anything.
   The TV plays only plain http (tried on 2026-12-24: http plays, https stops after 3 seconds, a redirect is refused), and Plex over
   plain http would send its key across the internet. So the Pi fetches the video and passes it on at a steady pace, at
-  `/api/penny/plex_stream/<random>/video.mkv`, to the TV's address only. Files a Samsung can't read (DTS, avi) are converted by the
-  Plex server. If the Pi's Wi-Fi gets stuck during films, this is the first suspect.
+  `/api/penny/plex_stream/<random>/video.mkv`, to the TV's address only. **Always the file itself** (penny.64):
+  the family's Plex server is too slow to convert, so Penny never asks for it. Of several versions she takes one the TV can play, and
+  the wall says beforehand when a file may not play or have no sound (DTS, TrueHD, avi: `tv_note`).
+  If the Pi's Wi-Fi gets stuck during films, this is the first suspect.
   Jumping is sent to the TV directly: it refuses the way Home Assistant writes the time.
   Quick taps on 30 seconds back or forward are one jump: several at once made the TV stop. From off to playing took 17 seconds.
   Progress goes back to Plex every 20 seconds. Not there: subtitles, and the next episode by itself.

@@ -28,7 +28,7 @@ import time
 from collections import OrderedDict
 from datetime import timedelta
 from typing import Any
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urljoin
 from xml.etree.ElementTree import Element
 
 import aiohttp
@@ -363,22 +363,15 @@ class Plex:
                     return entry.entity_id
         return None
 
-    def _stream(self, key: str, offset: int, convert: bool) -> dict[str, Any]:
-        """Where the TV gets the video from: the file itself, or a version Plex converts while playing."""
+    def _stream(self, key: str) -> dict[str, Any]:
+        """The file itself, always. The family's Plex server is too slow to convert videos, so Penny never asks it to."""
         server = self.server()
-        root = self._get(f"/library/metadata/{key}")
-        el = root.find("Video")
+        el = self._get(f"/library/metadata/{key}").find("Video")
         found = logic.file_of(el) if el is not None else None
         if not found:
             raise PlexError("Plex has no video file for this.")
         token = server.createToken() or server._token  # noqa: SLF001 - one that runs out by itself, not the family's own
-        if found["direct"] and not convert:
-            return found | {"url": f"{server.url(found['key'])}?X-Plex-Token={token}", "converted": False}
-        query = urlencode({"path": f"/library/metadata/{key}", "mediaIndex": 0, "partIndex": 0, "protocol": "http", "offset": offset // 1000, "fastSeek": 1,
-                           "directPlay": 0, "directStream": 1, "videoQuality": 100, "maxVideoBitrate": 20000, "videoResolution": "1920x1080", "subtitles": "none",
-                           "session": secrets.token_hex(8), "X-Plex-Client-Identifier": "penny-wall", "X-Plex-Product": "Penny", "X-Plex-Platform": "Chrome",
-                           "X-Plex-Token": token})
-        return found | {"url": f"{server.url('/video/:/transcode/universal/start.mkv')}?{query}", "converted": True, "mime": "video/x-matroska", "container": "mkv", "size": 0}
+        return found | {"url": f"{server.url(found['key'])}?X-Plex-Token={token}"}
 
     async def _offer(self, stream: dict[str, Any]) -> str:
         """An address on the Pi, for the TV alone."""
@@ -423,7 +416,7 @@ class Plex:
             _LOGGER.info("Penny Plex: no jump: %s", type(err).__name__)
             return False
 
-    def _place(self, player: str, base: int) -> tuple[str, int]:
+    def _place(self, player: str) -> tuple[str, int]:
         """Playing or not, and how far, in milliseconds."""
         s = self.hass.states.get(player)
         if s is None:
@@ -432,7 +425,7 @@ class Plex:
         if at is not None and s.state in ("playing", "paused"):
             if s.state == "playing" and when:
                 at += max(0, (dt_util.utcnow() - when).total_seconds())
-            self.at = base + int(at * 1000)
+            self.at = int(at * 1000)
         return s.state, self.at
 
     def _report(self, key: str, state: str, at: int, duration: int) -> None:
@@ -440,29 +433,26 @@ class Plex:
         self.server().query(f"/:/timeline?ratingKey={key}&key=/library/metadata/{key}&identifier=com.plexapp.plugins.library&time={at}&state={state}&duration={duration}",
                             headers={"X-Plex-Client-Identifier": "penny-wall", "X-Plex-Product": "Penny", "X-Plex-Device-Name": "Penny"})
 
-    async def _start(self, player: str, item: dict[str, Any], offset: int, convert: bool) -> int | None:
-        """Send it to the TV. Returns where its clock starts counting, or None when the TV doesn't play it."""
-        stream = await self._run(self._stream, item["id"], offset, convert)
+    async def _start(self, player: str, item: dict[str, Any], stream: dict[str, Any], offset: int) -> bool:
+        """Send it to the TV. False when the TV doesn't play it."""
         url = await self._offer(stream)
-        _LOGGER.info("Penny Plex: %s %s/%s, converted: %s", stream["container"], stream["video"], stream["audio"], stream["converted"])
+        _LOGGER.info("Penny Plex: %s %s/%s", stream["container"], stream["video"], stream["audio"])
         try:
             await self._call("play_media", entity_id=player, media_content_id=url, media_content_type=stream["mime"], extra={"title": logic.spoken(item)})
         except HomeAssistantError as err:
             _LOGGER.info("Penny Plex: the TV refused: %s", type(err).__name__)
-            return None
+            return False
         if not await self._until(player, ("playing",), 25):
-            return None
+            return False
         await asyncio.sleep(5)  # one it can't read stops again at once
         if self.hass.states.get(player).state not in ("playing", "paused", "buffering"):
-            return None
-        if stream["converted"]:
-            return offset
+            return False
         if offset > 10000:
             for _ in range(3):  # not before it has read enough
                 if await self._jump(player, offset / 1000):
                     break
                 await asyncio.sleep(3)
-        return 0
+        return True
 
     async def _play(self, item: dict[str, Any], offset: int) -> None:
         info: dict[str, Any] = {"id": item["id"], "title": logic.spoken(item)}
@@ -481,18 +471,15 @@ class Plex:
             if not await self._until(player, ("idle", "playing", "paused", "on", "buffering"), 60):
                 raise PlexError(f"The {TV_NAME} is on, but it isn't ready for videos yet. Try again in a minute.")
             self.at = offset
-            base = await self._start(player, item, offset, False)
-            if base is None:
-                self.tell("starting", **info, message="One moment, converting it for the TV")
-                base = await self._start(player, item, offset, True)
-            if base is None:
-                raise PlexError(f"The {TV_NAME} couldn't play this one.")
+            stream = await self._run(self._stream, item["id"])
+            if not await self._start(player, item, stream, offset):
+                raise PlexError(f"The {TV_NAME} can't play this file." + (f" {stream['note']}" if stream["note"] else ""))
             started, quiet, shown = True, 0, ""
-            self.now = {"player": player, "base": base}
+            self.now = {"player": player}
             for n in range(6 * 60 * 60 // 5):
                 if n % 2 == 0:
                     await self.hass.services.async_call("homeassistant", "update_entity", {"entity_id": player}, blocking=True)
-                state, at = self._place(player, base)
+                state, at = self._place(player)
                 quiet = 0 if state in ("playing", "paused", "buffering") else quiet + 1
                 if quiet >= 3:
                     break
@@ -556,7 +543,7 @@ class Plex:
                 if mine != self.jumps:
                     return
                 by, self.jump = self.jump, 0
-                if not await self._jump(player, max(0, self._place(player, 0)[1] + by) / 1000):
+                if not await self._jump(player, max(0, self._place(player)[1] + by) / 1000):
                     raise PlexError(f"The {TV_NAME} can't jump in this one.")
                 await self.hass.services.async_call("homeassistant", "update_entity", {"entity_id": player}, blocking=True)
             else:
@@ -591,9 +578,8 @@ class PlexStream(HomeAssistantView):
 
     @staticmethod
     def _headers(stream: dict[str, Any]) -> dict[str, str]:
-        seek = "00" if stream["converted"] else "01"
-        return {"Content-Type": stream["mime"], "Accept-Ranges": "none" if stream["converted"] else "bytes", "transferMode.dlna.org": "Streaming",
-                "contentFeatures.dlna.org": f"DLNA.ORG_OP={seek};DLNA.ORG_CI={int(stream['converted'])};DLNA.ORG_FLAGS=01700000000000000000000000000000"}
+        return {"Content-Type": stream["mime"], "Accept-Ranges": "bytes", "transferMode.dlna.org": "Streaming",
+                "contentFeatures.dlna.org": "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"}
 
     async def head(self, request: web.Request, name: str, file: str) -> web.Response:
         """What it is."""
@@ -609,7 +595,7 @@ class PlexStream(HomeAssistantView):
         if (request.remote or "").removeprefix("::ffff:") != stream["for"]:
             _LOGGER.warning("Penny Plex: only the TV may fetch the video, not %s", request.remote)
             raise web.HTTPNotFound
-        ask = {"Range": request.headers["Range"]} if "Range" in request.headers and not stream["converted"] else {}
+        ask = {"Range": request.headers["Range"]} if "Range" in request.headers else {}
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=60)
         out: web.StreamResponse | None = None
         try:
