@@ -482,6 +482,40 @@ penny_research:
       description: "read: words from the title, when there is no id"
       selector: { text: }
 
+penny_plex:
+  name: "Penny: Plex"
+  description: "home, list, search, item: what is in Plex. favorite: the family's bookmarks. play: turn on the living room TV and play. control: pause, resume or stop."
+  fields:
+    action:
+      required: true
+      selector: { select: { options: [home, list, search, item, favorite, play, control, clients] } }
+    id:
+      description: "item, favorite, play: the number Plex gave it"
+      selector: { text: }
+    title:
+      description: "play: what was said, when there is no id"
+      selector: { text: }
+    from_start:
+      description: "play: from the beginning, not where it was left"
+      selector: { boolean: }
+    library:
+      description: "list: which one"
+      selector: { select: { options: [movies, shows] } }
+    sort:
+      selector: { select: { options: [title, added, year, score] } }
+    genre:
+      selector: { text: }
+    unseen:
+      selector: { boolean: }
+    query:
+      description: "search: words in the title"
+      selector: { text: }
+    "on":
+      description: "favorite: add or remove"
+      selector: { boolean: }
+    do:
+      description: "control: which"
+      selector: { select: { options: [pause, resume, stop] } }
 penny_voice:
   name: "Penny voices"
   description: "Whose voices Penny knows (status), how well they can be told apart (calibrate), or delete one (forget). Also the recordings of 'Hey Penny' for training the wake word (wake_samples, wake_delete)."

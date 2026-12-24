@@ -20,6 +20,8 @@ from .penny import hush as penny_hush
 from .penny import memory as penny_memory
 from .penny import pantry as penny_pantry
 from .penny import recipes as penny_recipes
+from .penny import own_timers as penny_own_timers
+from .penny import plex as penny_plex
 from .penny import research as penny_research
 from .penny import selftest as penny_selftest
 from .penny import camera_relay as penny_camera_relay
@@ -94,6 +96,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         penny_camera_relay.async_setup(hass)
         # Penny: move, change and delete calendar events (view_assist.penny_calendar)
         penny_calendar_edit.async_setup(hass, entry)
+        # Penny: Home Assistant's own timer commands use her timers
+        penny_own_timers.async_setup(hass, entry)
+        # Penny: the Plex library on the wall, played on the TV (sensor.penny_plex, view_assist.penny_plex)
+        await penny_plex.async_setup(hass, entry)
         # Penny: stop talking (view_assist.penny_hush)
         penny_hush.async_setup(hass)
         # Penny: test herself (sensor.penny_selftest, view_assist.penny_selftest)
