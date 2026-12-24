@@ -86,6 +86,7 @@ class Plex:
         self.now: dict[str, Any] = {}
         self.at = 0
         self.transport = ""
+        self.jump = self.jumps = 0
 
     # ------------------------------------------------------------------ Plex
 
@@ -468,7 +469,9 @@ class Plex:
         duration = int(item.get("minutes") or 0) * 60000
         started = False
         try:
-            if not self._tv_on():
+            # The TV's own word: Home Assistant can be ten seconds behind.
+            power = await self._power(self._tv()[0])
+            if power != "on" and (power or not self._tv_on()):
                 self.tell("waking", **info, message=f"Turning on the {TV_NAME}")
                 if not await self._turn_on():
                     raise PlexError(f"I couldn't turn on the {TV_NAME}. Turn it on with the remote and tap play again. If it asks about Home Assistant, choose Allow.")
@@ -546,8 +549,14 @@ class Plex:
             raise PlexError(f"Nothing is playing on the {TV_NAME}.")
         try:
             if do in ("back", "forward"):
-                at = max(0, self._place(player, 0)[1] + (30000 if do == "forward" else -30000))
-                if not await self._jump(player, at / 1000):
+                # Several taps are one jump: a second one while the TV is still looking for the first makes it stop.
+                self.jump += 30000 if do == "forward" else -30000
+                mine = self.jumps = self.jumps + 1
+                await asyncio.sleep(0.9)
+                if mine != self.jumps:
+                    return
+                by, self.jump = self.jump, 0
+                if not await self._jump(player, max(0, self._place(player, 0)[1] + by) / 1000):
                     raise PlexError(f"The {TV_NAME} can't jump in this one.")
                 await self.hass.services.async_call("homeassistant", "update_entity", {"entity_id": player}, blocking=True)
             else:
