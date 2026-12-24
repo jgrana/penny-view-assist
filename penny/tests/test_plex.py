@@ -66,3 +66,13 @@ def test_wake_addresses():
 def test_pace():
     assert pl.pace(0, 0) == 1_500_000
     assert pl.pace(9_000_000_000, 3_600_000) == 5_000_000
+
+
+def test_jumping():
+    assert [pl.clock(s) for s in (530.6, 3725, -4)] == ["00:08:50", "01:02:05", "00:00:00"]
+    assert "<Target>00:08:50</Target>" in pl.seek_message(530)
+    xml = ('<root xmlns="urn:schemas-upnp-org:device-1-0"><device><serviceList>'
+           "<service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>/a</controlURL></service>"
+           "<service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/upnp/control/AVTransport1</controlURL></service>"
+           "</serviceList></device></root>")
+    assert pl.transport_path(xml) == "/upnp/control/AVTransport1"

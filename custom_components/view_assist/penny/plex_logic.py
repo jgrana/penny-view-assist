@@ -5,7 +5,7 @@ from __future__ import annotations
 import difflib
 import re
 from typing import Any
-from xml.etree.ElementTree import Element
+from xml.etree.ElementTree import Element, fromstring
 
 KINDS = {"movie", "show", "episode"}
 
@@ -133,3 +133,26 @@ def wake_addresses(host: str) -> list[str]:
 def pace(size: int, ms: int) -> float:
     """Bytes a second to pass on: well ahead of what it plays, at least 12 megabits."""
     return max(1_500_000.0, 2.0 * size / (ms / 1000) if size and ms else 0)
+
+
+def clock(seconds: float) -> str:
+    """00:08:50. A Samsung refuses 0:08:50, which is what Home Assistant sends."""
+    s = max(0, int(seconds))
+    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+def seek_message(seconds: float) -> str:
+    """Jump to a moment, in the TV's language (UPnP)."""
+    return ('<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            '<s:Body><u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit>'
+            f"<Target>{clock(seconds)}</Target></u:Seek></s:Body></s:Envelope>")
+
+
+def transport_path(description: str) -> str | None:
+    """Where the TV takes that: the control address of its AVTransport service."""
+    root = fromstring(description)
+    for service in root.iter("{urn:schemas-upnp-org:device-1-0}service"):
+        found = {c.tag.rsplit("}", 1)[-1]: (c.text or "").strip() for c in service}
+        if ":AVTransport:" in found.get("serviceType", ""):
+            return found.get("controlURL")
+    return None

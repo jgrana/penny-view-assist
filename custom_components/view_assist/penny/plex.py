@@ -21,13 +21,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import secrets
 import socket
 import time
 from collections import OrderedDict
 from datetime import timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 from xml.etree.ElementTree import Element
 
 import aiohttp
@@ -84,6 +85,7 @@ class Plex:
         self.streams: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.now: dict[str, Any] = {}
         self.at = 0
+        self.transport = ""
 
     # ------------------------------------------------------------------ Plex
 
@@ -397,6 +399,29 @@ class Plex:
     async def _call(self, service: str, **data: Any) -> None:
         await self.hass.services.async_call("media_player", service, data, blocking=True)
 
+    async def _jump(self, player: str, at: float) -> bool:
+        """Go to a moment, in seconds."""
+        entry = er.async_get(self.hass).async_get(player)
+        config = self.hass.config_entries.async_get_entry(entry.config_entry_id) if entry and entry.config_entry_id else None
+        where = str(config.data.get("url", "")) if config else ""
+        session, wait = async_get_clientsession(self.hass), aiohttp.ClientTimeout(total=8)
+        try:
+            if not self.transport:
+                async with session.get(where, timeout=wait) as r:
+                    path = logic.transport_path(await r.text())
+                if not path:
+                    return False
+                self.transport = urljoin(where, path)
+            headers = {"Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": '"urn:schemas-upnp-org:service:AVTransport:1#Seek"'}
+            async with session.post(self.transport, data=logic.seek_message(at), headers=headers, timeout=wait) as r:
+                if r.status != 200:
+                    code = re.search(r"<errorCode>(\d+)", await r.text())
+                    _LOGGER.info("Penny Plex: the TV won't jump: %s %s", r.status, code and code[1])
+                return r.status == 200
+        except (aiohttp.ClientError, TimeoutError, OSError, ValueError, SyntaxError) as err:
+            _LOGGER.info("Penny Plex: no jump: %s", type(err).__name__)
+            return False
+
     def _place(self, player: str, base: int) -> tuple[str, int]:
         """Playing or not, and how far, in milliseconds."""
         s = self.hass.states.get(player)
@@ -432,10 +457,10 @@ class Plex:
         if stream["converted"]:
             return offset
         if offset > 10000:
-            try:
-                await self._call("media_seek", entity_id=player, seek_position=offset / 1000)
-            except HomeAssistantError:
-                _LOGGER.info("Penny Plex: the TV can't jump in this one")
+            for _ in range(3):  # not before it has read enough
+                if await self._jump(player, offset / 1000):
+                    break
+                await asyncio.sleep(3)
         return 0
 
     async def _play(self, item: dict[str, Any], offset: int) -> None:
@@ -522,7 +547,9 @@ class Plex:
         try:
             if do in ("back", "forward"):
                 at = max(0, self._place(player, 0)[1] + (30000 if do == "forward" else -30000))
-                await self._call("media_seek", entity_id=player, seek_position=at / 1000)
+                if not await self._jump(player, at / 1000):
+                    raise PlexError(f"The {TV_NAME} can't jump in this one.")
+                await self.hass.services.async_call("homeassistant", "update_entity", {"entity_id": player}, blocking=True)
             else:
                 await self._call({"pause": "media_pause", "resume": "media_play", "stop": "media_stop"}[do], entity_id=player)
         except HomeAssistantError as err:
