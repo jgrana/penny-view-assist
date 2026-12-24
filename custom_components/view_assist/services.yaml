@@ -484,11 +484,11 @@ penny_research:
 
 penny_plex:
   name: "Penny: Plex"
-  description: "home, list, search, item: what is in Plex. favorite: the family's bookmarks. play: turn on the living room TV and play. control: pause, resume or stop."
+  description: "home, list, search, item: what is in Plex. favorite: the family's bookmarks. play: turn on the living room TV and play. control: pause, resume, stop, back or forward 30 seconds."
   fields:
     action:
       required: true
-      selector: { select: { options: [home, list, search, item, favorite, play, control, clients] } }
+      selector: { select: { options: [home, list, search, item, favorite, play, control] } }
     id:
       description: "item, favorite, play: the number Plex gave it"
       selector: { text: }
@@ -515,7 +515,7 @@ penny_plex:
       selector: { boolean: }
     do:
       description: "control: which"
-      selector: { select: { options: [pause, resume, stop] } }
+      selector: { select: { options: [pause, resume, stop, back, forward] } }
 penny_voice:
   name: "Penny voices"
   description: "Whose voices Penny knows (status), how well they can be told apart (calibrate), or delete one (forget). Also the recordings of 'Hey Penny' for training the wake word (wake_samples, wake_delete)."

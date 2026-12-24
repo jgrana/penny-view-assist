@@ -9,10 +9,11 @@ Uses the connection of Home Assistant's own Plex integration (no address or key 
     search    -> query: films and series in the library
     item      -> id: summary, cast, genres; for a series its seasons and episodes, and which one is next
     favorite  -> id, on: the family's bookmarks (kept here, not in Plex)
-    play      -> id or title, from_start: turns the TV on, opens Plex there and plays. Answers at once; the sensor tells the rest
-    control   -> do: pause | resume | stop
-    clients   -> what Plex says it can play on (to find out why playing fails)
-- `sensor.penny_plex`: idle, waking, opening, starting, playing, failed; attributes title, id, message, favorites.
+    play      -> id or title, from_start: turns the TV on and plays it there. Answers at once; the sensor tells the rest
+    control   -> do: pause | resume | stop | back | forward
+- `sensor.penny_plex`: idle, waking, starting, playing, paused, failed; attributes title, id, message, position, duration, favorites.
+- The TV gets the video itself (DLNA, Home Assistant's `dlna_dmr`), not through its Plex app: that one takes no commands. It fetches
+  the file straight from the Plex server; the Pi only gives it the address and tells Plex how far it is.
 - Pictures: /api/penny/plex_image/<id>/<poster|still|art>, small ones made by the Plex server, with signed addresses.
 """
 
@@ -20,17 +21,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import socket
 import time
 from collections import OrderedDict
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlencode
 from xml.etree.ElementTree import Element
 
 import aiohttp
 import voluptuous as vol
 from aiohttp import web
 
+from homeassistant.components import network
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
@@ -38,6 +42,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from . import plex_logic as logic
@@ -50,8 +55,6 @@ DATA = f"{DOMAIN}_penny_plex"
 TV = "media_player.living_room_tv"
 TV_REMOTE = "remote.living_room_tv"
 TV_NAME = "living room TV"
-PLEX_NAME = "TV 2023"  # what Plex calls the app on that TV
-PLEX_APP = "3201512006963"  # Plex in Samsung's store
 SORTS = ("title", "added", "year", "score")
 SIZES = {"poster": (240, 360), "still": (400, 225), "art": (1080, 608)}
 KEEP_S = 300
@@ -77,7 +80,9 @@ class Plex:
         self.kept: dict[str, tuple[float, Any]] = {}
         self.state: dict[str, Any] = {"state": "idle"}
         self.playing: asyncio.Task | None = None
-        self.client: Any = None
+        self.streams: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self.now: dict[str, Any] = {}
+        self.at = 0
 
     # ------------------------------------------------------------------ Plex
 
@@ -344,91 +349,132 @@ class Plex:
         s = self.hass.states.get(TV)
         return bool(s and s.state not in ("off", "unavailable", "unknown", "standby"))
 
-    def _clients(self) -> list[Any]:
-        """Players that take commands: those the server knows, then those on the family's Plex account."""
+    def _player(self) -> str | None:
+        """The TV's own video receiver (DLNA), as Home Assistant knows it."""
+        host = self._tv()[0]
+        for entry in er.async_get(self.hass).entities.values():
+            if entry.platform == "dlna_dmr" and entry.domain == "media_player" and entry.config_entry_id:
+                config = self.hass.config_entries.async_get_entry(entry.config_entry_id)
+                if config and host and f"//{host}:" in str(config.data.get("url", "")):
+                    return entry.entity_id
+        return None
+
+    def _stream(self, key: str, offset: int, convert: bool) -> dict[str, Any]:
+        """Where the TV gets the video from: the file itself, or a version Plex converts while playing."""
         server = self.server()
-        found = []
-        try:
-            for c in server.clients():
-                c.proxyThroughServer(True, server)
-                found.append(c)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Penny Plex: no client list: %s", type(err).__name__)
-        return found
+        root = self._get(f"/library/metadata/{key}")
+        el = root.find("Video")
+        found = logic.file_of(el) if el is not None else None
+        if not found:
+            raise PlexError("Plex has no video file for this.")
+        token = server.createToken() or server._token  # noqa: SLF001 - one that runs out by itself, not the family's own
+        if found["direct"] and not convert:
+            return found | {"url": f"{server.url(found['key'])}?X-Plex-Token={token}", "converted": False}
+        query = urlencode({"path": f"/library/metadata/{key}", "mediaIndex": 0, "partIndex": 0, "protocol": "http", "offset": offset // 1000, "fastSeek": 1,
+                           "directPlay": 0, "directStream": 1, "videoQuality": 100, "maxVideoBitrate": 20000, "videoResolution": "1920x1080", "subtitles": "none",
+                           "session": secrets.token_hex(8), "X-Plex-Client-Identifier": "penny-wall", "X-Plex-Product": "Penny", "X-Plex-Platform": "Chrome",
+                           "X-Plex-Token": token})
+        return found | {"url": f"{server.url('/video/:/transcode/universal/start.mkv')}?{query}", "converted": True, "mime": "video/x-matroska", "container": "mkv", "size": 0}
 
-    def _resources(self) -> list[Any]:
-        try:
-            return [r for r in getattr(self._link().account, "resources", list)() if "player" in (r.provides or "")]
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Penny Plex: no account list: %s", type(err).__name__)
-            return []
+    async def _offer(self, stream: dict[str, Any]) -> str:
+        """An address on the Pi that sends the TV on to Plex. The real one has a key in it, which would show in Home Assistant."""
+        name = secrets.token_urlsafe(16)
+        self.streams[name] = stream
+        while len(self.streams) > 4:
+            self.streams.popitem(last=False)
+        ip = await network.async_get_source_ip(self.hass, target_ip=self._tv()[0])
+        return f"http://{ip}:{self.hass.http.server_port}/api/penny/plex_stream/{name}/video.{stream['container'] or 'mp4'}"
 
-    def _find_tv(self) -> Any:
-        clients = self._clients()
-        n = logic.pick_client([{"name": c.title or "", "product": c.product or ""} for c in clients], PLEX_NAME)
-        if n is not None:
-            return clients[n]
-        here = [r for r in self._resources() if r.presence]
-        n = logic.pick_client([{"name": r.name or "", "product": r.product or ""} for r in here], PLEX_NAME)
-        if n is None:
+    async def _until(self, player: str, states: tuple[str, ...], seconds: int) -> bool:
+        for _ in range(seconds * 2):
+            s = self.hass.states.get(player)
+            if s and s.state in states:
+                return True
+            await asyncio.sleep(0.5)
+        return False
+
+    async def _call(self, service: str, **data: Any) -> None:
+        await self.hass.services.async_call("media_player", service, data, blocking=True)
+
+    def _place(self, player: str, base: int) -> tuple[str, int]:
+        """Playing or not, and how far, in milliseconds."""
+        s = self.hass.states.get(player)
+        if s is None:
+            return "unavailable", self.at
+        at, when = s.attributes.get("media_position"), s.attributes.get("media_position_updated_at")
+        if at is not None and s.state in ("playing", "paused"):
+            if s.state == "playing" and when:
+                at += max(0, (dt_util.utcnow() - when).total_seconds())
+            self.at = base + int(at * 1000)
+        return s.state, self.at
+
+    def _report(self, key: str, state: str, at: int, duration: int) -> None:
+        """Tell Plex how far it is, so every other player can go on from there."""
+        self.server().query(f"/:/timeline?ratingKey={key}&key=/library/metadata/{key}&identifier=com.plexapp.plugins.library&time={at}&state={state}&duration={duration}",
+                            headers={"X-Plex-Client-Identifier": "penny-wall", "X-Plex-Product": "Penny", "X-Plex-Device-Name": "Penny"})
+
+    async def _start(self, player: str, item: dict[str, Any], offset: int, convert: bool) -> int | None:
+        """Send it to the TV. Returns where its clock starts counting, or None when the TV doesn't play it."""
+        stream = await self._run(self._stream, item["id"], offset, convert)
+        url = await self._offer(stream)
+        _LOGGER.info("Penny Plex: %s %s/%s, converted: %s", stream["container"], stream["video"], stream["audio"], stream["converted"])
+        try:
+            await self._call("play_media", entity_id=player, media_content_id=url, media_content_type=stream["mime"], extra={"title": logic.spoken(item)})
+        except HomeAssistantError as err:
+            _LOGGER.info("Penny Plex: the TV refused: %s", type(err).__name__)
             return None
-        try:
-            client = here[n].connect(timeout=3)
-            client.proxyThroughServer(False, self.server())
-            return client
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.info("Penny Plex: the TV's Plex is online but doesn't take a direct connection (%s)", type(err).__name__)
+        if not await self._until(player, ("playing",), 25):
             return None
-
-    def about_clients(self) -> dict[str, Any]:
-        """What can be played on, without addresses."""
-        def about(c: Any) -> dict[str, Any]:
-            return {"name": c.title, "product": c.product, "can": list(c.protocolCapabilities or []), "version": c.version}
-        return {"server": [about(c) for c in self._clients()],
-                "account": [{"name": r.name, "product": r.product, "version": r.productVersion, "provides": r.provides, "online": bool(r.presence),
-                             "same_network": bool(r.publicAddressMatches), "connections": len(r.connections)} for r in self._resources()]}
-
-    def _start(self, client: Any, key: str, offset: int) -> None:
-        client.playMedia(self.server().fetchItem(int(key)), offset=offset)
+        await asyncio.sleep(5)  # one it can't read stops again at once
+        if self.hass.states.get(player).state not in ("playing", "paused", "buffering"):
+            return None
+        if stream["converted"]:
+            return offset
+        if offset > 10000:
+            try:
+                await self._call("media_seek", entity_id=player, seek_position=offset / 1000)
+            except HomeAssistantError:
+                _LOGGER.info("Penny Plex: the TV can't jump in this one")
+        return 0
 
     async def _play(self, item: dict[str, Any], offset: int) -> None:
-        title = logic.spoken(item)
-        info = {"id": item["id"], "title": title}
+        info: dict[str, Any] = {"id": item["id"], "title": logic.spoken(item)}
+        duration = int(item.get("minutes") or 0) * 60000
+        started = False
         try:
             if not self._tv_on():
                 self.tell("waking", **info, message=f"Turning on the {TV_NAME}")
                 if not await self._turn_on():
                     raise PlexError(f"I couldn't turn on the {TV_NAME}. Turn it on with the remote and tap play again. If it asks about Home Assistant, choose Allow.")
-                await asyncio.sleep(4)
-            self.tell("opening", **info, message=f"Opening Plex on the {TV_NAME}")
-            # Always: the TV may be on something else with Plex asleep behind it. An app that is open just comes to the front.
-            for n in range(4):
-                try:
-                    await self.hass.services.async_call("media_player", "play_media",
-                        {"entity_id": TV, "media_content_type": "app", "media_content_id": PLEX_APP}, blocking=True)
+            self.tell("starting", **info, message=f"Starting it on the {TV_NAME}")
+            if not (player := self._player()):
+                raise PlexError(f"The {TV_NAME} isn't set up to receive videos.")
+            if not await self._until(player, ("idle", "playing", "paused", "on", "buffering"), 60):
+                raise PlexError(f"The {TV_NAME} is on, but it isn't ready for videos yet. Try again in a minute.")
+            self.at = offset
+            base = await self._start(player, item, offset, False)
+            if base is None:
+                self.tell("starting", **info, message="One moment, converting it for the TV")
+                base = await self._start(player, item, offset, True)
+            if base is None:
+                raise PlexError(f"The {TV_NAME} couldn't play this one.")
+            started, quiet, shown = True, 0, ""
+            self.now = {"player": player, "base": base}
+            for n in range(6 * 60 * 60 // 5):
+                if n % 2 == 0:
+                    await self.hass.services.async_call("homeassistant", "update_entity", {"entity_id": player}, blocking=True)
+                state, at = self._place(player, base)
+                quiet = 0 if state in ("playing", "paused", "buffering") else quiet + 1
+                if quiet >= 3:
                     break
-                except HomeAssistantError:
-                    if n == 3:
-                        raise
-                    await asyncio.sleep(3)
-            client, end = None, time.monotonic() + 75
-            while client is None and time.monotonic() < end:
-                await asyncio.sleep(2)
-                client = await self._run(self._find_tv)
-            if client is None:
-                raise PlexError(f"Plex is open on the {TV_NAME}, but it doesn't let me start things there. In Plex on the TV: Settings, Advertise as player.")
-            self.tell("starting", **info, message=f"Starting {title}")
-            self.client = client
-            for n in range(3):
-                try:
-                    await self._run(self._start, client, item["id"], offset)
-                    break
-                except PlexError:
-                    if n == 2:
-                        raise
-                    await asyncio.sleep(3)
-            self.tell("playing", **info, message=f"Playing on the {TV_NAME}")
-            self.kept.clear()
+                word = "paused" if state == "paused" else "playing"
+                if not quiet and (word != shown or n % 2 == 0):
+                    self.tell(word, **info, message=f"{word.capitalize()} on the {TV_NAME}", position=at // 1000, duration=duration // 1000)
+                    if word != shown or n % 4 == 0:
+                        await self.hass.async_add_executor_job(self._quietly, item["id"], word, at, duration)
+                    shown = word
+                await asyncio.sleep(5)
+            self.tell("idle")
         except asyncio.CancelledError:
             raise
         except (PlexError, HomeAssistantError) as err:
@@ -436,6 +482,17 @@ class Plex:
         except Exception:
             _LOGGER.exception("Penny Plex: playing failed")
             self.tell("failed", **info, message="Something went wrong starting it.")
+        finally:
+            self.now = {}
+            if started:
+                self.kept.clear()
+                self.hass.async_add_executor_job(self._quietly, item["id"], "stopped", self.at, duration)
+
+    def _quietly(self, *what: Any) -> None:
+        try:
+            self._report(*what)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Penny Plex: progress not saved: %s", type(err).__name__)
 
     async def play(self, key: str, title: str, from_start: bool) -> dict[str, Any]:
         """Start playing, by id or by what was said."""
@@ -456,11 +513,54 @@ class Plex:
         self.playing = self.hass.async_create_background_task(self._play(item, offset), "penny_plex_play")
         return {"say": f"Putting {logic.spoken(item)} on the {TV_NAME}.", "id": item["id"], "title": logic.spoken(item)}
 
-    def _control(self, do: str) -> None:
-        client = self._find_tv() or self.client
-        if client is None:
-            raise PlexError(f"Plex isn't open on the {TV_NAME}.")
-        {"pause": client.pause, "resume": client.play, "stop": client.stop}[do]()
+    async def control(self, do: str) -> None:
+        """Pause, go on, stop, half a minute back or forward."""
+        player = self.now.get("player") or self._player()
+        if not player:
+            raise PlexError(f"Nothing is playing on the {TV_NAME}.")
+        try:
+            if do in ("back", "forward"):
+                at = max(0, self._place(player, 0)[1] + (30000 if do == "forward" else -30000))
+                await self._call("media_seek", entity_id=player, seek_position=at / 1000)
+            else:
+                await self._call({"pause": "media_pause", "resume": "media_play", "stop": "media_stop"}[do], entity_id=player)
+        except HomeAssistantError as err:
+            raise PlexError(f"The {TV_NAME} didn't do that.") from err
+        if do == "stop":
+            self.tell("idle")
+        elif do in ("pause", "resume") and self.state.get("id"):
+            self.tell("paused" if do == "pause" else "playing", **{k: v for k, v in self.state.items() if k != "state"} | {"message": f"{'Paused' if do == 'pause' else 'Playing'} on the {TV_NAME}"})
+
+
+class PlexStream(HomeAssistantView):
+    """Sends the TV on to the video. No sign-in, because a TV can't: the address is random and only made when somebody presses play."""
+
+    url = "/api/penny/plex_stream/{name}/{file}"
+    name = "api:penny:plex_stream"
+    requires_auth = False
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Look the module up per request."""
+        self.hass = hass
+
+    def _find(self, name: str) -> dict[str, Any]:
+        plex: Plex | None = self.hass.data.get(DATA)
+        if plex is None or not (stream := plex.streams.get(name)):
+            raise web.HTTPNotFound
+        return stream
+
+    async def get(self, request: web.Request, name: str, file: str) -> web.Response:
+        """To Plex."""
+        stream = self._find(name)
+        return web.Response(status=302, headers={"Location": stream["url"], "Cache-Control": "no-store"})
+
+    async def head(self, request: web.Request, name: str, file: str) -> web.Response:
+        """What it is."""
+        stream = self._find(name)
+        headers = {"Content-Type": stream["mime"], "Accept-Ranges": "none" if stream["converted"] else "bytes"}
+        if stream["size"]:
+            headers["Content-Length"] = str(stream["size"])
+        return web.Response(headers=headers)
 
 
 class PlexImage(HomeAssistantView):
@@ -493,6 +593,7 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
     if not hass.data.get(f"{DATA}_view"):
         hass.data[f"{DATA}_view"] = True
         hass.http.register_view(PlexImage(hass))
+        hass.http.register_view(PlexStream(hass))
     plex.tell("idle")
 
     async def handle(call: ServiceCall) -> dict[str, Any]:
@@ -512,18 +613,14 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
                     return {"favorite": d["id"] in plex.favorites}
                 case "play":
                     return await plex.play(d.get("id", ""), d.get("title", ""), d["from_start"])
-                case "control":
-                    await plex._run(plex._control, d["do"])  # noqa: SLF001
-                    if d["do"] == "stop":
-                        plex.tell("idle")
-                    return {"say": {"pause": "Paused.", "resume": "Playing.", "stop": "Stopped."}[d["do"]]}
                 case _:
-                    return await plex._run(plex.about_clients)  # noqa: SLF001
+                    await plex.control(d["do"])
+                    return {"say": {"pause": "Paused.", "resume": "Playing.", "stop": "Stopped."}.get(d["do"], "Okay.")}
         except PlexError as err:
             return {"error": str(err), "say": str(err)}
 
     hass.services.async_register(DOMAIN, SERVICE, handle, schema=vol.Schema({
-        vol.Required("action"): vol.In(("home", "list", "search", "item", "favorite", "play", "control", "clients")),
+        vol.Required("action"): vol.In(("home", "list", "search", "item", "favorite", "play", "control")),
         vol.Optional("library", default="movies"): vol.In(("movies", "shows")),
         vol.Optional("sort", default="title"): vol.In(SORTS),
         vol.Optional("genre"): cv.string,
@@ -533,7 +630,7 @@ async def async_setup(hass: HomeAssistant, entry: Any) -> None:
         vol.Optional("title"): cv.string,
         vol.Optional("on", default=True): cv.boolean,
         vol.Optional("from_start", default=False): cv.boolean,
-        vol.Optional("do", default="pause"): vol.In(("pause", "resume", "stop")),
+        vol.Optional("do", default="pause"): vol.In(("pause", "resume", "stop", "back", "forward")),
     }), supports_response=SupportsResponse.ONLY)
 
     @callback

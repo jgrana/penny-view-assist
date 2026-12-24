@@ -101,13 +101,25 @@ def spoken(item: dict[str, Any]) -> str:
     return item["title"]
 
 
-def pick_client(clients: list[dict[str, str]], name: str) -> int | None:
-    """The TV's own Plex app among the players that answer: by its name, else the only Samsung one."""
-    named = [n for n, c in enumerate(clients) if c.get("name", "").lower() == name.lower()]
-    if named:
-        return named[0]
-    samsung = [n for n, c in enumerate(clients) if "samsung" in c.get("product", "").lower()]
-    return samsung[0] if len(samsung) == 1 else None
+DIRECT = {"container": {"mp4", "mov", "m4v", "mkv", "mpegts", "ts"}, "video": {"h264", "hevc", "mpeg4", "mpeg2video", "vp9", "av1"},
+          "audio": {"aac", "ac3", "eac3", "mp3", "mp2", "opus", "flac", "pcm", ""}}
+MIME = {"mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/mp4", "mkv": "video/x-matroska", "mpegts": "video/mp2t", "ts": "video/mp2t"}
+
+
+def file_of(el: Element) -> dict[str, Any] | None:
+    """The file behind a film or episode, and whether a Samsung TV can play it as it is (no DTS or TrueHD sound)."""
+    for media in el.findall("Media"):
+        part = media.find("Part")
+        if part is None or not part.attrib.get("key"):
+            continue
+        a = media.attrib
+        kind = (part.attrib.get("container") or a.get("container") or "").lower()
+        sound = next((s.attrib.get("codec", "") for s in part.findall("Stream") if s.attrib.get("streamType") == "2" and s.attrib.get("selected") == "1"),
+                     a.get("audioCodec") or "").lower()
+        return {"key": part.attrib["key"], "size": _int(part.attrib.get("size")), "container": kind, "mime": MIME.get(kind, "video/mp4"),
+                "video": (a.get("videoCodec") or "").lower(), "audio": sound,
+                "direct": kind in DIRECT["container"] and (a.get("videoCodec") or "").lower() in DIRECT["video"] and sound in DIRECT["audio"]}
+    return None
 
 
 def wake_addresses(host: str) -> list[str]:

@@ -318,4 +318,11 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
   has been allowed on the TV; before that the connection hangs for 30 seconds. KEY_POWER toggles, so Penny asks the TV itself
   (`http://<tv>:8001/api/v2/`, PowerState) right before pressing, gives up after 6 seconds and waits 12 before trying again. A TV
   that doesn't answer at all gets the wake packet.
-- Starting a title needs Plex on the TV to offer itself for remote control (its setting "Advertise as player").
+
+## 2026.7.0-penny.60 (2026-12-24)
+
+- `penny/plex.py` plays by sending the video to the TV itself (DLNA, Home Assistant's `dlna_dmr` entry for the TV, found by its address).
+  Plex's app on the TV lists itself nowhere and has no "Advertise as player" setting, so it can't be told to play anything.
+  The TV gets an address on the Pi (`/api/penny/plex_stream/<random>/video.mkv`) that redirects to the Plex server, so the video doesn't
+  pass through the Pi and no Plex key shows in Home Assistant. Files a Samsung can't read (DTS, avi) are converted by the Plex server.
+  Progress goes back to Plex every 20 seconds. Not there: subtitles, and the next episode by itself.

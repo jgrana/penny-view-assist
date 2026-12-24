@@ -47,12 +47,15 @@ def test_spoken_titles():
     assert title("") is None
 
 
-def test_the_right_tv():
-    tvs = [{"name": "Frame", "product": "Plex for Samsung"}, {"name": "TV 2023", "product": "Plex for Samsung"}]
-    assert pl.pick_client(tvs, "TV 2023") == 1
-    assert pl.pick_client(tvs[:1], "TV 2023") == 0
-    assert pl.pick_client([tvs[0], {"name": "Other", "product": "Plex for Samsung"}], "TV 2023") is None
-    assert pl.pick_client([], "TV 2023") is None
+def test_what_the_tv_can_play():
+    def film(container, video, audio, extra=""):
+        return pl.file_of(fromstring(f'<Video><Media container="{container}" videoCodec="{video}" audioCodec="{audio}"><Part key="/library/parts/1/2/file.{container}" size="9" container="{container}">{extra}</Part></Media></Video>'))
+    good = film("mkv", "hevc", "eac3")
+    assert (good["direct"], good["mime"], good["size"]) == (True, "video/x-matroska", 9)
+    assert not film("mkv", "h264", "dca")["direct"]
+    assert not film("avi", "mpeg4", "mp3")["direct"]
+    assert film("mkv", "h264", "dca", '<Stream streamType="2" codec="ac3" selected="1"/>')["direct"]
+    assert pl.file_of(fromstring("<Video/>")) is None
 
 
 def test_wake_addresses():
