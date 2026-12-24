@@ -61,3 +61,8 @@ def test_what_the_tv_can_play():
 def test_wake_addresses():
     assert pl.wake_addresses("192.168.0.9") == ["192.168.0.9", "192.168.0.255", "255.255.255.255"]
     assert pl.wake_addresses("tv.local") == ["255.255.255.255"]
+
+
+def test_pace():
+    assert pl.pace(0, 0) == 1_500_000
+    assert pl.pace(9_000_000_000, 3_600_000) == 5_000_000

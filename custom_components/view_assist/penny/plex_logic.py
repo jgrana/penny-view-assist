@@ -116,7 +116,7 @@ def file_of(el: Element) -> dict[str, Any] | None:
         kind = (part.attrib.get("container") or a.get("container") or "").lower()
         sound = next((s.attrib.get("codec", "") for s in part.findall("Stream") if s.attrib.get("streamType") == "2" and s.attrib.get("selected") == "1"),
                      a.get("audioCodec") or "").lower()
-        return {"key": part.attrib["key"], "size": _int(part.attrib.get("size")), "container": kind, "mime": MIME.get(kind, "video/mp4"),
+        return {"key": part.attrib["key"], "size": _int(part.attrib.get("size")), "ms": _int(part.attrib.get("duration") or a.get("duration")), "container": kind, "mime": MIME.get(kind, "video/mp4"),
                 "video": (a.get("videoCodec") or "").lower(), "audio": sound,
                 "direct": kind in DIRECT["container"] and (a.get("videoCodec") or "").lower() in DIRECT["video"] and sound in DIRECT["audio"]}
     return None
@@ -128,3 +128,8 @@ def wake_addresses(host: str) -> list[str]:
     if len(parts) == 4 and all(p.isdigit() for p in parts):
         return [host, ".".join([*parts[:3], "255"]), "255.255.255.255"]
     return ["255.255.255.255"]
+
+
+def pace(size: int, ms: int) -> float:
+    """Bytes a second to pass on: well ahead of what it plays, at least 12 megabits."""
+    return max(1_500_000.0, 2.0 * size / (ms / 1000) if size and ms else 0)

@@ -12,8 +12,8 @@ Uses the connection of Home Assistant's own Plex integration (no address or key 
     play      -> id or title, from_start: turns the TV on and plays it there. Answers at once; the sensor tells the rest
     control   -> do: pause | resume | stop | back | forward
 - `sensor.penny_plex`: idle, waking, starting, playing, paused, failed; attributes title, id, message, position, duration, favorites.
-- The TV gets the video itself (DLNA, Home Assistant's `dlna_dmr`), not through its Plex app: that one takes no commands. It fetches
-  the file straight from the Plex server; the Pi only gives it the address and tells Plex how far it is.
+- The TV gets the video itself (DLNA, Home Assistant's `dlna_dmr`), not through its Plex app: that one takes no commands. It only
+  plays plain http, so the Pi fetches the file from the Plex server and passes it on, and tells Plex how far it is.
 - Pictures: /api/penny/plex_image/<id>/<poster|still|art>, small ones made by the Plex server, with signed addresses.
 """
 
@@ -58,6 +58,7 @@ TV_NAME = "living room TV"
 SORTS = ("title", "added", "year", "score")
 SIZES = {"poster": (240, 360), "still": (400, 225), "art": (1080, 608)}
 KEEP_S = 300
+AHEAD = 16 * 1024 * 1024  # the TV may fill its memory first
 SIGNED = timedelta(days=2)
 IMAGES = 260
 
@@ -377,9 +378,9 @@ class Plex:
         return found | {"url": f"{server.url('/video/:/transcode/universal/start.mkv')}?{query}", "converted": True, "mime": "video/x-matroska", "container": "mkv", "size": 0}
 
     async def _offer(self, stream: dict[str, Any]) -> str:
-        """An address on the Pi that sends the TV on to Plex. The real one has a key in it, which would show in Home Assistant."""
+        """An address on the Pi, for the TV alone."""
         name = secrets.token_urlsafe(16)
-        self.streams[name] = stream
+        self.streams[name] = stream | {"for": self._tv()[0], "pace": logic.pace(stream["size"], stream["ms"])}
         while len(self.streams) > 4:
             self.streams.popitem(last=False)
         ip = await network.async_get_source_ip(self.hass, target_ip=self._tv()[0])
@@ -533,7 +534,10 @@ class Plex:
 
 
 class PlexStream(HomeAssistantView):
-    """Sends the TV on to the video. No sign-in, because a TV can't: the address is random and only made when somebody presses play."""
+    """Hands the TV the video. It only plays plain http, and the Plex server is far away and encrypted, so the Pi stands in between.
+
+    No sign-in, because a TV can't: the address is random, only made when somebody presses play, and only the TV may use it.
+    """
 
     url = "/api/penny/plex_stream/{name}/{file}"
     name = "api:penny:plex_stream"
@@ -549,18 +553,51 @@ class PlexStream(HomeAssistantView):
             raise web.HTTPNotFound
         return stream
 
-    async def get(self, request: web.Request, name: str, file: str) -> web.Response:
-        """To Plex."""
-        stream = self._find(name)
-        return web.Response(status=302, headers={"Location": stream["url"], "Cache-Control": "no-store"})
+    @staticmethod
+    def _headers(stream: dict[str, Any]) -> dict[str, str]:
+        seek = "00" if stream["converted"] else "01"
+        return {"Content-Type": stream["mime"], "Accept-Ranges": "none" if stream["converted"] else "bytes", "transferMode.dlna.org": "Streaming",
+                "contentFeatures.dlna.org": f"DLNA.ORG_OP={seek};DLNA.ORG_CI={int(stream['converted'])};DLNA.ORG_FLAGS=01700000000000000000000000000000"}
 
     async def head(self, request: web.Request, name: str, file: str) -> web.Response:
         """What it is."""
         stream = self._find(name)
-        headers = {"Content-Type": stream["mime"], "Accept-Ranges": "none" if stream["converted"] else "bytes"}
+        headers = self._headers(stream)
         if stream["size"]:
             headers["Content-Length"] = str(stream["size"])
         return web.Response(headers=headers)
+
+    async def get(self, request: web.Request, name: str, file: str) -> web.StreamResponse:
+        """The video, or the part of it the TV asks for."""
+        stream = self._find(name)
+        if (request.remote or "").removeprefix("::ffff:") != stream["for"]:
+            _LOGGER.warning("Penny Plex: only the TV may fetch the video, not %s", request.remote)
+            raise web.HTTPNotFound
+        ask = {"Range": request.headers["Range"]} if "Range" in request.headers and not stream["converted"] else {}
+        timeout = aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=60)
+        out: web.StreamResponse | None = None
+        try:
+            async with async_get_clientsession(self.hass).get(stream["url"], headers=ask, timeout=timeout) as source:
+                if source.status not in (200, 206):
+                    _LOGGER.warning("Penny Plex: the Plex server answered %s", source.status)
+                    raise web.HTTPBadGateway
+                headers = self._headers(stream) | {k: source.headers[k] for k in ("Content-Length", "Content-Range") if k in source.headers}
+                out = web.StreamResponse(status=source.status, headers=headers)
+                await out.prepare(request)
+                # A steady flow, not as fast as it goes: big bursts are what the Pi's Wi-Fi gets stuck on.
+                begun, sent = time.monotonic(), 0
+                async for chunk in source.content.iter_chunked(65536):
+                    await out.write(chunk)
+                    sent += len(chunk)
+                    if (ahead := (sent - AHEAD) / stream["pace"] - (time.monotonic() - begun)) > 0:
+                        await asyncio.sleep(min(ahead, 2))
+                await out.write_eof()
+                return out
+        except (aiohttp.ClientConnectionError, ConnectionResetError, TimeoutError) as err:
+            _LOGGER.debug("Penny Plex: the stream ended: %s", type(err).__name__)  # the TV hangs up when it jumps or stops
+            if out is not None and out.prepared:
+                return out
+            raise web.HTTPBadGateway from err
 
 
 class PlexImage(HomeAssistantView):
