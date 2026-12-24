@@ -108,3 +108,11 @@ def pick_client(clients: list[dict[str, str]], name: str) -> int | None:
         return named[0]
     samsung = [n for n, c in enumerate(clients) if "samsung" in c.get("product", "").lower()]
     return samsung[0] if len(samsung) == 1 else None
+
+
+def wake_addresses(host: str) -> list[str]:
+    """Where to send the wake packet: the TV, its network, everybody."""
+    parts = host.split(".")
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        return [host, ".".join([*parts[:3], "255"]), "255.255.255.255"]
+    return ["255.255.255.255"]

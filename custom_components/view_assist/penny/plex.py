@@ -282,18 +282,29 @@ class Plex:
         attrs = {k: v for k, v in self.state.items() if k != "state"}
         self.hass.states.async_set(SENSOR, self.state["state"], attrs | {"friendly_name": "Penny Plex", "icon": "mdi:plex", "favorites": len(self.favorites)})
 
-    def _wake(self) -> bool:
-        """The packet that turns a TV on over the network. Sent a few times: Wi-Fi drops some."""
+    def _tv(self) -> tuple[str, list[str]]:
+        """Its address on the home network, and the hardware address the wake packet is made of."""
         entry = er.async_get(self.hass).async_get(TV)
-        device = dr.async_get(self.hass).async_get(entry.device_id) if entry and entry.device_id else None
+        if not entry:
+            return "", []
+        device = dr.async_get(self.hass).async_get(entry.device_id) if entry.device_id else None
+        config = self.hass.config_entries.async_get_entry(entry.config_entry_id) if entry.config_entry_id else None
         macs = [v for k, v in (device.connections if device else ()) if k == dr.CONNECTION_NETWORK_MAC]
+        return str(config.data.get("host", "")) if config else "", macs
+
+    @staticmethod
+    def _wake(host: str, macs: list[str]) -> None:
+        """The packet that turns a TV on over the network: to the TV itself and to everybody, many times, since Wi-Fi drops some."""
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            for mac in macs:
-                packet = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
-                for port in (9, 7, 9):
-                    s.sendto(packet, ("255.255.255.255", port))
-        return bool(macs)
+            for address in logic.wake_addresses(host):
+                for mac in macs:
+                    packet = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+                    for _ in range(8):
+                        try:
+                            s.sendto(packet, (address, 9))
+                        except OSError:
+                            break
 
     def _tv_on(self) -> bool:
         s = self.hass.states.get(TV)
@@ -352,14 +363,16 @@ class Plex:
         try:
             if not self._tv_on():
                 self.tell("waking", **info, message=f"Turning on the {TV_NAME}")
-                for n in range(30):
-                    if n % 5 == 0:
-                        await self.hass.async_add_executor_job(self._wake)
+                host, macs = self._tv()
+                await self.hass.async_add_executor_job(self._wake, host, macs)
+                for n in range(35):
+                    if n % 6 == 5:
+                        await self.hass.async_add_executor_job(self._wake, host, macs)
                     await asyncio.sleep(1)
                     if self._tv_on():
                         break
                 else:
-                    raise PlexError(f"I couldn't turn on the {TV_NAME}. Turn it on with the remote and tap play again.")
+                    raise PlexError(f"I couldn't turn on the {TV_NAME}. Turn it on with the remote and tap play again. To let me do it: on the TV, Settings, Connection, Network, Expert Settings, Power On with Mobile.")
                 await asyncio.sleep(4)
             self.tell("opening", **info, message=f"Opening Plex on the {TV_NAME}")
             # Always: the TV may be on something else with Plex asleep behind it. An app that is open just comes to the front.

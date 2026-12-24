@@ -53,3 +53,8 @@ def test_the_right_tv():
     assert pl.pick_client(tvs[:1], "TV 2023") == 0
     assert pl.pick_client([tvs[0], {"name": "Other", "product": "Plex for Samsung"}], "TV 2023") is None
     assert pl.pick_client([], "TV 2023") is None
+
+
+def test_wake_addresses():
+    assert pl.wake_addresses("192.168.0.9") == ["192.168.0.9", "192.168.0.255", "255.255.255.255"]
+    assert pl.wake_addresses("tv.local") == ["255.255.255.255"]

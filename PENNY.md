@@ -310,3 +310,9 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
 - `penny/plex.py`, `plex_logic.py`: `view_assist.penny_plex` and `sensor.penny_plex` for the wall's Plex screen: browse, bookmarks
   (kept here), and playing on the living room TV: a wake packet, Plex opened on the TV, then Plex's own remote control. Uses the
   connection of Home Assistant's Plex integration. `penny/tests/test_plex.py`.
+
+## 2026.7.0-penny.58 (2026-12-24)
+
+- `penny/plex.py`: the wake packet goes to the TV's own address and its network as well, many times. The living room TV (QN90C) stays
+  on Wi-Fi in standby but ignores the packet until "Power On with Mobile" is on (Settings, Connection, Network, Expert Settings).
+  Don't press KEY_POWER to wake it: Home Assistant's connection hangs for 30 seconds in standby, and a late press turns the TV off again.
