@@ -303,7 +303,7 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
   Only for what a microphone heard, never for typed requests.
 - `penny/selftest.py`: `view_assist.penny_selftest` and `sensor.penny_selftest`. Cases in `/config/view_assist/penny_tests.yaml`.
 
-## 2026.7.0-penny.56 (2026-12-24)
+## 2026.7.0-penny.56 and .57 (2026-12-24)
 
 - `penny/own_timers.py`: Home Assistant's own timer commands from the wall ("7 minute timer for the chicken") use
   `script.penny_timers`. Its timers live in the satellite only, so the wall couldn't show them. `penny/tests/test_own_timers.py`.

@@ -80,11 +80,15 @@ class Plex:
     # ------------------------------------------------------------------ Plex
 
     def server(self) -> Any:
-        """The connected server of Home Assistant's Plex integration (a plexapi PlexServer)."""
+        """The connected server (a plexapi PlexServer)."""
+        return self._link().plex_server
+
+    def _link(self) -> Any:
+        """What Home Assistant's Plex integration holds: the server and the account."""
         try:
             from homeassistant.components.plex.helpers import get_plex_servers  # noqa: PLC0415
 
-            return next(iter(get_plex_servers(self.hass).values())).plex_server
+            return next(iter(get_plex_servers(self.hass).values()))
         except (ImportError, StopIteration, AttributeError, KeyError) as err:
             raise PlexError("Plex isn't connected right now.") from err
 
@@ -309,7 +313,7 @@ class Plex:
 
     def _resources(self) -> list[Any]:
         try:
-            return [r for r in self.server().myPlexAccount().resources() if "player" in (r.provides or "")]
+            return [r for r in getattr(self._link().account, "resources", list)() if "player" in (r.provides or "")]
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Penny Plex: no account list: %s", type(err).__name__)
             return []
