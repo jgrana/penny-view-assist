@@ -27,6 +27,7 @@ from datetime import timedelta
 from typing import Any
 from xml.etree.ElementTree import Element
 
+import aiohttp
 import voluptuous as vol
 from aiohttp import web
 
@@ -47,6 +48,7 @@ SERVICE = "penny_plex"
 SENSOR = "sensor.penny_plex"
 DATA = f"{DOMAIN}_penny_plex"
 TV = "media_player.living_room_tv"
+TV_REMOTE = "remote.living_room_tv"
 TV_NAME = "living room TV"
 PLEX_NAME = "TV 2023"  # what Plex calls the app on that TV
 PLEX_APP = "3201512006963"  # Plex in Samsung's store
@@ -306,6 +308,38 @@ class Plex:
                         except OSError:
                             break
 
+    async def _power(self, host: str) -> str:
+        """What the TV itself says: on, standby, or nothing. Home Assistant looks only every few seconds."""
+        try:
+            async with async_get_clientsession(self.hass).get(f"http://{host}:8001/api/v2/", timeout=aiohttp.ClientTimeout(total=2)) as r:
+                return str((await r.json(content_type=None))["device"].get("PowerState", ""))
+        except (aiohttp.ClientError, TimeoutError, OSError, ValueError, KeyError, TypeError):
+            return ""
+
+    async def _press_power(self) -> None:
+        """The power button of its remote, over the network. It toggles, so only right after the TV said standby, and never late."""
+        try:
+            async with asyncio.timeout(6):
+                await self.hass.services.async_call("remote", "send_command", {"entity_id": TV_REMOTE, "command": "KEY_POWER"}, blocking=True)
+        except (HomeAssistantError, TimeoutError) as err:
+            _LOGGER.info("Penny Plex: the TV didn't take the power button (%s)", type(err).__name__)
+
+    async def _turn_on(self) -> bool:
+        """Turn the TV on. This one answers in standby and takes its power button; one in deep sleep needs the packet first."""
+        host, macs = self._tv()
+        pressed = -99
+        for n in range(40):
+            power = await self._power(host) if host else ""
+            if power == "on" or (not power and self._tv_on()):
+                return True
+            if power == "standby" and n - pressed >= 12:
+                pressed = n
+                await self._press_power()
+            elif not power and n % 5 == 0:
+                await self.hass.async_add_executor_job(self._wake, host, macs)
+            await asyncio.sleep(1)
+        return False
+
     def _tv_on(self) -> bool:
         s = self.hass.states.get(TV)
         return bool(s and s.state not in ("off", "unavailable", "unknown", "standby"))
@@ -363,16 +397,8 @@ class Plex:
         try:
             if not self._tv_on():
                 self.tell("waking", **info, message=f"Turning on the {TV_NAME}")
-                host, macs = self._tv()
-                await self.hass.async_add_executor_job(self._wake, host, macs)
-                for n in range(35):
-                    if n % 6 == 5:
-                        await self.hass.async_add_executor_job(self._wake, host, macs)
-                    await asyncio.sleep(1)
-                    if self._tv_on():
-                        break
-                else:
-                    raise PlexError(f"I couldn't turn on the {TV_NAME}. Turn it on with the remote and tap play again. To let me do it: on the TV, Settings, Connection, Network, Expert Settings, Power On with Mobile.")
+                if not await self._turn_on():
+                    raise PlexError(f"I couldn't turn on the {TV_NAME}. Turn it on with the remote and tap play again. If it asks about Home Assistant, choose Allow.")
                 await asyncio.sleep(4)
             self.tell("opening", **info, message=f"Opening Plex on the {TV_NAME}")
             # Always: the TV may be on something else with Plex asleep behind it. An app that is open just comes to the front.
@@ -385,12 +411,12 @@ class Plex:
                     if n == 3:
                         raise
                     await asyncio.sleep(3)
-            client, end = None, time.monotonic() + 45
+            client, end = None, time.monotonic() + 75
             while client is None and time.monotonic() < end:
                 await asyncio.sleep(2)
                 client = await self._run(self._find_tv)
             if client is None:
-                raise PlexError(f"Plex is open on the {TV_NAME}, but it doesn't let me start things there.")
+                raise PlexError(f"Plex is open on the {TV_NAME}, but it doesn't let me start things there. In Plex on the TV: Settings, Advertise as player.")
             self.tell("starting", **info, message=f"Starting {title}")
             self.client = client
             for n in range(3):

@@ -311,8 +311,11 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
   (kept here), and playing on the living room TV: a wake packet, Plex opened on the TV, then Plex's own remote control. Uses the
   connection of Home Assistant's Plex integration. `penny/tests/test_plex.py`.
 
-## 2026.7.0-penny.58 (2026-12-24)
+## 2026.7.0-penny.58 and .59 (2026-12-24)
 
-- `penny/plex.py`: the wake packet goes to the TV's own address and its network as well, many times. The living room TV (QN90C) stays
-  on Wi-Fi in standby but ignores the packet until "Power On with Mobile" is on (Settings, Connection, Network, Expert Settings).
-  Don't press KEY_POWER to wake it: Home Assistant's connection hangs for 30 seconds in standby, and a late press turns the TV off again.
+- `penny/plex.py` turns the living room TV (QN90C) on with its power button over the network (`remote.send_command` KEY_POWER). In
+  standby it stays on Wi-Fi and ignores wake packets, even with "Power On with Mobile" on. This only works once Home Assistant
+  has been allowed on the TV; before that the connection hangs for 30 seconds. KEY_POWER toggles, so Penny asks the TV itself
+  (`http://<tv>:8001/api/v2/`, PowerState) right before pressing, gives up after 6 seconds and waits 12 before trying again. A TV
+  that doesn't answer at all gets the wake packet.
+- Starting a title needs Plex on the TV to offer itself for remote control (its setting "Advertise as player").
