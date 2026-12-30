@@ -18,8 +18,10 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import deque
 from datetime import timedelta
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import voluptuous as vol
@@ -194,10 +196,20 @@ def async_setup(hass: HomeAssistant, entry: Any) -> None:
     # conversation that is not the feedback itself.
     recent: list[tuple[str, str]] = []
 
+    # Written one after the other: two jobs at the same time could swap a question and its answer.
+    pending: deque[tuple[Path, dict[str, Any]]] = deque()
+    one_at_a_time = Lock()
+
+    def drain() -> None:
+        with one_at_a_time:
+            while pending:
+                _append(*pending.popleft())
+
     def write(line: dict[str, Any]) -> None:
         line.setdefault("ts", dt_util.now().isoformat(timespec="seconds"))
         path = folder / f"{dt_util.now().strftime('%Y-%m-%d')}.jsonl"
-        hass.async_add_executor_job(_append, path, line)
+        pending.append((path, line))
+        hass.async_add_executor_job(drain)
 
     try:
         from homeassistant.components.conversation.chat_log import (  # noqa: PLC0415

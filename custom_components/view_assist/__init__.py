@@ -15,6 +15,7 @@ from .helpers import get_integration_entries, get_master_config_entry, is_first_
 from .penny import answers as penny_answers
 from .penny import assistant as penny_assistant
 from .penny import changes as penny_changes
+from .penny import deploy as penny_deploy
 from .penny import conversation_log as penny_conversation_log
 from .penny import calendar_edit as penny_calendar_edit
 from .penny import hush as penny_hush
@@ -89,6 +90,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         penny_recipes.async_setup(hass, entry)
         # Penny: spoken change requests become pull requests (view_assist.penny_change)
         await penny_changes.async_setup(hass, entry)
+        # Penny: what is merged on GitHub installs itself; merging from the wall (sensor.penny_deploy)
+        await penny_deploy.async_setup(hass, entry)
         # Penny: web answers and research through Firecrawl (sensor.penny_research)
         await penny_research.async_setup(hass, entry)
         # Penny: who is speaking (sensor.penny_speaker, view_assist.penny_voice)

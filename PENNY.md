@@ -341,3 +341,18 @@ owner's recognized voice can ask (typed requests can't), Penny reads the request
 words with Approve and Don't send. **The tap is the lock, not the voice**: nothing leaves the house without it. Requests wait
 15 minutes, in memory only; at most 10 a day. Off until `/config/view_assist/penny_assistant.yaml` (created empty) has the task's
 address and token, the owner's id from `penny_voice.yaml` and the phone. Tests: `penny/tests/test_assistant.py`.
+
+## What is merged installs itself, and merging from the wall (2026.7.0-penny.66)
+
+`penny/deploy.py`. Every five minutes the versions on `main` (this repository and penny-beacon) are compared with the ones running, and a
+newer one is installed when it is ready and nothing is going on (no timer, nobody talking, no film, nobody at the wall, everything in
+`wait_for` off). `sensor.penny_deploy` says what it is doing; event `penny_deploy` says how it ended.
+
+- The wall screen is ready when its image is on ghcr.io. This integration is ready when the branch `released` is at the same commit as
+  `main`: `.github/workflows/penny-tests.yml` moves it, only after the tests passed. **Never push to `released` by hand.**
+- A change that has no version number of its own gets one from the same workflow, so two pull requests never clash over it.
+- After installing, every Python file is read and the disk is flushed before Home Assistant restarts.
+- Pull requests are merged from the wall with the websocket command `view_assist/penny_deploy`, never a service: services show their data
+  to everything that listens, and this one carries the PIN. Five wrong PINs close it for 15 minutes. Only the commit that was shown is merged.
+- Key and PIN: `/config/view_assist/penny_deploy.yaml`, typed in by the owner. `auto: false` there turns self-installing off.
+- Tests: `penny/tests/test_deploy.py`.

@@ -2,7 +2,8 @@
 
 Penny's everyday voice model never touches code. It hands the request to a saved Claude Code
 cloud task (a stronger model with access to the Penny repos), which works on a branch and
-opens a pull request. Nothing reaches the wall until John merges it and installs the update.
+opens a pull request. Nothing reaches the wall until John merges it, on GitHub or on the wall with
+his PIN; then it installs itself (deploy.py).
 
 Service `view_assist.penny_change` (returns a response):
     action: draft  -> request: what to change. Saves a draft and returns its id. Sends nothing.
@@ -47,6 +48,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from .deploy import tidy_body
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -314,7 +316,9 @@ class Changes:
                     continue
                 req["prs"][repo] = {"state": state, "title": pr.get("title") or "", "url": pr.get("html_url") or ""}
                 changed = True
-                self._fire(req, state, repo=repo, title=pr.get("title") or "", url=pr.get("html_url") or "")
+                pictures = tidy_body(pr.get("body") or "")[1] if state == "ready" else []
+                self._fire(req, state, repo=repo, title=pr.get("title") or "", url=pr.get("html_url") or "",
+                           image=pictures[0]["url"] if pictures else "")
         for req in open_:
             states = {p["state"] for p in req["prs"].values()}
             now = req["status"]

@@ -501,10 +501,10 @@ async def test_status_and_forget(house, app):
 
 
 async def test_sensor_forgets(house, monkeypatch):
-    monkeypatch.setattr(voice, "SENSOR_SECONDS", 0.05)
+    monkeypatch.setattr(voice, "SENSOR_SECONDS", 1)
     await house.say("hello there penny", JOHN)
     assert sensor(house).state == "John"
-    await asyncio.sleep(0.2)
+    await asyncio.sleep(1.5)
     assert sensor(house).state == "unknown"
 
 
@@ -513,7 +513,11 @@ async def test_log_has_every_question_and_who_asked(house, tmp_path):
     await house.say("second question here", GUEST, new=False)
     await house.typed("typed question")
     await house.hass.async_block_till_done()
-    rows = conversation_log._read(tmp_path / "penny" / "conversations", 2)
+    for _ in range(40):  # the log is written in the background
+        rows = conversation_log._read(tmp_path / "penny" / "conversations", 2)
+        if sum(r["role"] == "user" for r in rows) == 3:
+            break
+        await asyncio.sleep(0.05)
     asked = [(r["text"], r.get("speaker")) for r in rows if r["role"] == "user"]
     assert asked == [("first question here", "john"), ("second question here", "unknown"), ("typed question", None)]
     turns = conversation_log.summarize(rows)["conversations"][0]["turns"]

@@ -1,0 +1,18 @@
+# What the tests run on: the same Home Assistant as the wall's Raspberry Pi.
+homeassistant==2026.12.3
+aiohasupervisor==0.11.0
+backoff==2.2.1
+beautifulsoup4>=4.11.0
+gazetteer-matcher==1.1.0
+ha-ffmpeg==3.2.2
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+mutagen==1.48.1
+numpy==2.3.2
+probatio==0.13.0
+pymicro_vad==1.0.1
+pytest==9.2.0
+pytest-asyncio==1.5.0
+wordtodigits==1.0.2
+anthropic
+pyspeex_noise
