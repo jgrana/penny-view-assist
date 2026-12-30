@@ -332,3 +332,12 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
   Jumping is sent to the TV directly: it refuses the way Home Assistant writes the time.
   Quick taps on 30 seconds back or forward are one jump: several at once made the TV stop. From off to playing took 17 seconds.
   Progress goes back to Plex every 20 seconds. Not there: subtitles, and the next episode by itself.
+
+## Passing a request on to the owner's assistant (2026.7.0-penny.65)
+
+`penny/assistant.py`, service `view_assist.penny_assistant` (draft | send): "ask my assistant to email the plumber" starts a
+Claude Code cloud task of the owner's, which has the mail and other connections. Penny herself gets none of them. Only the
+owner's recognized voice can ask (typed requests can't), Penny reads the request back, and then the owner's phone shows the exact
+words with Approve and Don't send. **The tap is the lock, not the voice**: nothing leaves the house without it. Requests wait
+15 minutes, in memory only; at most 10 a day. Off until `/config/view_assist/penny_assistant.yaml` (created empty) has the task's
+address and token, the owner's id from `penny_voice.yaml` and the phone. Tests: `penny/tests/test_assistant.py`.

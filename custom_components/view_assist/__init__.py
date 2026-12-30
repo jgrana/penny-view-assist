@@ -13,6 +13,7 @@ from .data import set_runtime_data_for_config
 from .devices import DeviceManager
 from .helpers import get_integration_entries, get_master_config_entry, is_first_instance
 from .penny import answers as penny_answers
+from .penny import assistant as penny_assistant
 from .penny import changes as penny_changes
 from .penny import conversation_log as penny_conversation_log
 from .penny import calendar_edit as penny_calendar_edit
@@ -92,6 +93,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         await penny_research.async_setup(hass, entry)
         # Penny: who is speaking (sensor.penny_speaker, view_assist.penny_voice)
         await penny_voice.async_setup(hass, entry)
+        # Penny: pass a request on to the owner's own Claude assistant (view_assist.penny_assistant)
+        await penny_assistant.async_setup(hass, entry)
         # Penny: let go2rtc relay Nest cameras to the wall (old camera/web_rtc_offer command)
         penny_camera_relay.async_setup(hass)
         # Penny: move, change and delete calendar events (view_assist.penny_calendar)

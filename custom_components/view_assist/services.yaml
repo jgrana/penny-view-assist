@@ -454,6 +454,27 @@ penny_change:
       description: "For send: the id that draft returned."
       selector:
         text:
+penny_assistant:
+  name: "Penny: pass a request on to the owner's assistant"
+  description: "Hand a spoken request to the owner's own Claude assistant: draft it, then send it after a yes. Only for the owner's voice, and only started once approved on the owner's phone."
+  fields:
+    action:
+      name: "Action"
+      required: true
+      selector:
+        select:
+          options: ["draft", "send"]
+    request:
+      name: "Request"
+      description: "For draft: what to pass on, in plain words."
+      selector:
+        text:
+          multiline: true
+    id:
+      name: "Draft id"
+      description: "For send: the id that draft returned."
+      selector:
+        text:
 penny_research:
   name: "Penny: web answers and research"
   description: "search: a few web results for a quick answer. start: research a question in the background. list, read, opened, retry, delete: past research."
