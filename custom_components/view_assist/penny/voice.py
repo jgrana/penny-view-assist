@@ -61,7 +61,7 @@ CONFIG_FILE = "view_assist/penny_voice.yaml"
 
 RATE, WIDTH = 16000, 2
 MAX_SECONDS = 20  # of audio kept (in memory only) to recognize a voice
-ANSWER_WAIT = 1.0  # longest wait for the app once the words are known
+ANSWER_WAIT = 2.0  # longest wait for the app once the words are known; after a quiet hour it needs more than one second
 CALL_TIMEOUT = 5
 SENSOR_SECONDS = 30
 REMEMBER_SECONDS = 180  # a short "yes" in the same conversation is still the same person

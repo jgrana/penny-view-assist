@@ -49,6 +49,7 @@ APOLOGY = re.compile(
     r"no (device|entity|area) (called|named)|not sure|something went wrong|error)\b",
     re.I,
 )
+NONE_FAILED = re.compile(r"""['"]failed['"]\s*:\s*\[\s*\]""")
 CORRECTION = re.compile(
     r"^(no|nope|stop|cancel|never ?mind|that'?s (wrong|not right|not what i (said|asked|meant))|"
     r"wrong|not that|i said|i meant)\b",
@@ -141,7 +142,8 @@ def summarize(rows: list[dict[str, Any]], problems_only: bool = False, limit: in
             flags.append("stayed_silent")
         if any(APOLOGY.search(t.get("text", "")) for t in answers):
             flags.append("apology_or_error")
-        if any(re.search(r"\b(error|exception|failed|not found|invalid)\b", str(t.get("result", "")), re.I)
+        # Home Assistant ends every good answer with an empty list of what failed.
+        if any(re.search(r"\b(error|exception|failed|not found|invalid)\b", NONE_FAILED.sub("", str(t.get("result", ""))), re.I)
                for t in c["turns"] if t["role"] == "tool_result"):
             flags.append("tool_error")
         if any(CORRECTION.search(t.get("text", "").strip()) for t in users[1:]):

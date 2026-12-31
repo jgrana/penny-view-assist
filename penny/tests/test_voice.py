@@ -628,3 +628,17 @@ def test_recordings_stay_out_of_the_backed_up_config_folder(tmp_path, monkeypatc
     assert voice.wake_samples.folder(tmp_path) == tmp_path / voice.wake_samples.FOLDER
     (tmp_path / "share").mkdir()
     assert voice.wake_samples.folder(tmp_path) == tmp_path / "share" / "penny_wake"
+
+
+def test_an_empty_list_of_failures_is_no_tool_error():
+    def flags(result):
+        rows = [
+            {"ts": "2026-12-31T09:00:00-05:00", "conversation_id": "c", "role": "user", "text": "Hallway to 70"},
+            {"ts": "2026-12-31T09:00:01-05:00", "conversation_id": "c", "role": "tool_result", "tool_name": "x", "result": result},
+            {"ts": "2026-12-31T09:00:02-05:00", "conversation_id": "c", "role": "assistant", "text": "Done."},
+        ]
+        return conversation_log.summarize(rows)["conversations"][0]["flags"]
+
+    assert "tool_error" not in flags('{"response_type": "action_done", "data": {"success": [{"name": "Hallway"}], "failed": []}}')
+    assert "tool_error" in flags('{"data": {"success": [], "failed": [{"name": "Hallway"}]}}')
+    assert "tool_error" in flags('{"error": "No such list"}')
