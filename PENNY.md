@@ -354,6 +354,14 @@ passwords and card numbers are refused. Changes can be undone for 30 days. Tests
   Quick taps on 30 seconds back or forward are one jump: several at once made the TV stop. From off to playing took 17 seconds.
   Progress goes back to Plex every 20 seconds. Not there: subtitles, and the next episode by itself.
 
+## Asking for movies and series (Seerr)
+
+`penny/seerr.py`, service `view_assist.penny_seerr` (find | request | list). Home Assistant's own Seerr integration (domain `overseerr`) has the
+address and the key and does the talking; this makes its answers small, turns Seerr's status numbers into words ("On its way", "On Plex"),
+and never requests a series without being told which seasons. Until that integration is added it answers "Seerr isn't connected to Home
+Assistant yet." Voice: `script.penny_media` (penny-ai `ha/penny_seerr.yaml`). Wall: the tab Requests in penny-beacon's Plex screen.
+Tests: `penny/tests/test_seerr.py`.
+
 ## Passing a request on to the owner's assistant (2026.7.0-penny.65)
 
 `penny/assistant.py`, service `view_assist.penny_assistant` (draft | send): "ask my assistant to email the plumber" starts a

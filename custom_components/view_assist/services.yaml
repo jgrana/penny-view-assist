@@ -537,6 +537,25 @@ penny_plex:
     do:
       description: "control: which"
       selector: { select: { options: [pause, resume, stop, back, forward] } }
+penny_seerr:
+  name: "Penny: ask for movies and series"
+  description: "Through Home Assistant's Seerr integration. find: titles by name. request: ask for one. list: what was asked for and how far it is."
+  fields:
+    action:
+      required: true
+      selector: { select: { options: [find, request, list] } }
+    query:
+      description: "find: words in the title"
+      selector: { text: }
+    id:
+      description: "request: the number find gave it"
+      selector: { number: { min: 1, mode: box } }
+    kind:
+      description: "request: which, as find said"
+      selector: { select: { options: [movie, series] } }
+    seasons:
+      description: "request, for a series: all, first, or numbers like 1,2"
+      selector: { text: }
 penny_voice:
   name: "Penny voices"
   description: "Whose voices Penny knows (status), how well they can be told apart (calibrate), or delete one (forget). Also the recordings of 'Hey Penny' for training the wake word (wake_samples, wake_delete)."
