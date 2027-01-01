@@ -56,6 +56,8 @@ class GitHub:
             return {"merged": True}
         if "check-runs" in path:
             return {"check_runs": self.checks}
+        if "/commits?" in path:
+            return [{"commit": {"message": m}} for m in ("Version 1", "Merge pull request #7", "A pushed change\n\nMore")]
         if "state=closed" in path:
             return [{"title": "Bigger clock", "merged_at": "2099-01-01T00:00:00Z"}, {"title": "Old", "merged_at": "2020-01-01T00:00:00Z"}]
         if "state=open" in path:
@@ -77,6 +79,9 @@ class Supervisor:
 
     async def _nothing(self):
         pass
+
+    async def _nothing_new(self, _repo):
+        return []
 
     async def _list(self):
         return [self.app]
@@ -108,7 +113,7 @@ async def pi(hass, tmp_path, monkeypatch):  # noqa: F811
         return p.github.image
 
     monkeypatch.setattr(p.deploy, "image_ready", image)
-    monkeypatch.setattr(p.deploy, "hurry", lambda: None)
+    monkeypatch.setattr(p.deploy, "hurry", lambda *_: None)
     folder = tmp_path / "custom_components" / mod.DOMAIN
     folder.mkdir(parents=True)
     for n in range(12):
@@ -209,6 +214,66 @@ async def test_broken_code_never_restarts(pi):
     await pi.deploy.check()
     await pi.hass.async_block_till_done()
     assert len(pi.said("failed")) == 1 and pi.sensor().state == "failed"
+
+
+def timer(pi):
+    from homeassistant.core import SupportsResponse
+
+    pi.hass.services.async_register(mod.DOMAIN, "get_timers", lambda _c: {"result": [{"id": "1"}]}, supports_response=SupportsResponse.ONLY)
+
+
+async def test_look_now(pi):
+    timer(pi)
+    out = await pi.deploy.latest()
+    assert [(u["app"], u["version"], u["ready"], u["titles"]) for u in out["updates"]] == [("Wall screen", "1.74.0-penny.54", True, ["Bigger clock"])]
+    assert "timer" in out["busy"] and out["have"] == {"Penny": "2026.7.0-penny.66", "Wall screen": "1.74.0-penny.53"}
+    calls = len(pi.github.calls)
+    await pi.deploy.latest()
+    assert len(pi.github.calls) == calls  # not again within seconds
+    assert await pi.deploy.news(mod.PENNY) == ["Bigger clock"]
+    pi.deploy.titles = pi.supervisor._nothing_new
+    assert await pi.deploy.news(mod.PENNY) == ["A pushed change"]
+
+
+async def test_install_now_does_not_wait_and_survives_the_restart(pi):
+    timer(pi)
+    pi.hass.bus.async_listen(mod.EVENT, lambda e: setattr(pi.deploy, "held", e.data["status"] == "ask"))
+    pi.github.version[mod.PENNY] = "2026.7.0-penny.67"
+    await pi.deploy.check()
+    assert pi.sensor().state == "waiting" and not pi.restarts
+    assert len((await pi.deploy.install())["updates"]) == 2
+    await pi.deploy.check()
+    assert len(pi.restarts) == 1 and not pi.supervisor.updates
+    after = mod.Deploy(pi.hass, "2026.7.0-penny.67")
+    after._github, after._supervisor, after.image_ready, after.hurry = pi.github.answer, lambda: pi.supervisor, pi.deploy.image_ready, lambda *_: None
+    await after.load()
+    await after.after_start()
+    await after.check()
+    assert len(pi.supervisor.updates) == 1 and not after.forced
+    pi.github.version[mod.BEACON] = "1.74.0-penny.55"
+    await after.check()
+    assert after.state == "waiting"  # the next one waits again
+
+
+async def test_install_now_never_takes_what_is_not_tested(pi):
+    pi.github.image = False
+    assert (await pi.deploy.install())["updates"][0]["ready"] is False
+    await pi.deploy.check()
+    assert not pi.supervisor.updates and pi.sensor().state == "building" and pi.deploy.forced
+
+
+async def test_install_now_with_nothing_new(pi):
+    pi.github.version = {mod.BEACON: "1.74.0-penny.53", mod.PENNY: "2026.7.0-penny.66"}
+    assert (await pi.deploy.install())["updates"] == [] and not pi.deploy.forced
+
+
+async def test_install_now_tries_a_failed_one_again(pi):
+    pi.deploy.data["failed"] = {mod.BEACON: "1.74.0-penny.54"}
+    await pi.deploy.check()
+    assert not pi.supervisor.updates and pi.sensor().state == "failed"
+    await pi.deploy.install()
+    await pi.deploy.check()
+    assert len(pi.supervisor.updates) == 1
 
 
 async def test_can_be_turned_off(pi):

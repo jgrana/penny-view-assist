@@ -15,7 +15,10 @@ everything in `wait_for` off.
 Merging from the wall goes over a websocket command, not a service: Home Assistant shows the data of a service call to
 everything that listens to its events, and this one carries the PIN.
 
-    view_assist/penny_deploy   action: list | merge (repo, number, sha, pin) | hold
+    view_assist/penny_deploy   action: list | merge (repo, number, sha, pin) | hold | latest | install
+
+`latest` looks at GitHub at once and says what is new and what it would wait for. `install` installs that without waiting
+for a quiet moment (the button on the wall). It takes no PIN: only what is merged and passed its tests can be installed.
 
 `merge` checks the PIN here (five wrong ones close it for a while, also over a restart) and only merges the exact commit
 that was shown. Only branches of our own repositories count, never somebody's fork.
@@ -89,6 +92,7 @@ WALL = "haos_kiosk"  # Browser Mod id of the wall
 POLL = timedelta(minutes=5)
 HURRY = 30  # seconds between looks after a merge from the wall
 HURRY_FOR = timedelta(minutes=20)
+FORCE_FOR = timedelta(minutes=20)  # how long "install now" counts, also over the restart in between
 SETTLE = 40  # seconds between installing Penny's code and restarting: a power cut right after once lost the folder
 ASK_WAIT = 3  # seconds the wall gets to say that somebody is using it
 UPDATE_WAIT = 900
@@ -198,6 +202,8 @@ class Deploy:
         self.expect: set[str] = set()  # merged from the wall, not installed yet
         self.hurry_until = dt_util.utcnow()
         self.prs: tuple[Any, list[dict[str, Any]]] = (None, [])
+        self.seen: tuple[Any, dict[str, Any]] = (None, {})  # the last answer to `latest`
+        self.known: dict[str, str] = {}  # versions `latest` found; the address `check` reads can be minutes behind
         self.cancel_hurry: Any = None
         self.state = "idle"
 
@@ -239,10 +245,10 @@ class Deploy:
             resp.raise_for_status()
             return await (resp.text() if raw else resp.json())
 
-    async def wanted(self, repo: str) -> str:
+    async def wanted(self, repo: str, fresh: bool = False) -> str:
         """The version on main. The raw address isn't counted against GitHub's limit; it can be five minutes behind."""
         token = (await self.config())["token"]
-        if token:
+        if token or fresh:
             return version_in(repo, await self._github(f"repos/{repo}/contents/{VERSION_FILE[repo]}?ref=main", token, raw=True))
         async with async_get_clientsession(self.hass).get(
             f"https://raw.githubusercontent.com/{repo}/main/{VERSION_FILE[repo]}", timeout=aiohttp.ClientTimeout(total=20),
@@ -281,9 +287,62 @@ class Deploy:
             return []
         return [p["title"] for p in pulls if p.get("merged_at") and since and p["merged_at"] > since][:5]
 
+    async def news(self, repo: str) -> list[str]:
+        """What is in an update, in the words of its changes. Not everything comes as a pull request."""
+        if found := await self.titles(repo):
+            return found
+        since = (self.data.get("done") or {}).get(repo)
+        if not since:
+            return []
+        try:
+            commits = await self._github(f"repos/{repo}/commits?sha=main&since={since}&per_page=20")
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return []
+        lines = [str(c["commit"]["message"]).split("\n")[0] for c in commits]
+        return [t for t in lines if not t.startswith(("Merge ", "Version "))][:5]
+
+    async def latest(self) -> dict[str, Any]:
+        """Look now, and say what is new, whether it is ready, and what an ordinary install would wait for."""
+        at, out = self.seen
+        if not at or dt_util.utcnow() - at > PR_TTL:
+            out = {"updates": [], "have": {}}
+            for repo, have, ready in ((PENNY, self._have_penny, self._penny_ready), (BEACON, self._have_beacon, self.image_ready)):
+                mine, version = await have(), await self.wanted(repo, fresh=True)
+                out["have"][APPS[repo]] = mine
+                if not mine or not version or number(version) <= number(mine):
+                    continue
+                self.known[repo] = version
+                out["updates"].append({"repo": repo, "app": APPS[repo], "version": version, "ready": await ready(version), "titles": await self.news(repo)})
+            self.seen = (dt_util.utcnow(), out)
+        busy = ""
+        try:
+            await self.quiet(await self.config(), ask=False)
+        except NotNow as err:
+            busy = str(err)
+        return {**out, "busy": busy}
+
+    async def _penny_ready(self, _version: str) -> bool:
+        return await self.tested()
+
+    async def install(self) -> dict[str, Any]:
+        """Somebody pressed the button: install what is new without waiting for a quiet moment."""
+        out = await self.latest()
+        if out["updates"]:
+            self.data["force_until"] = (dt_util.utcnow() + FORCE_FOR).isoformat()
+            await self.store.async_save(self.data)
+            self.hurry(1)
+        return out
+
+    @property
+    def forced(self) -> bool:
+        until = dt_util.parse_datetime(self.data.get("force_until") or "")
+        return bool(until and dt_util.utcnow() < until)
+
     # ---------------------------------------------------------------- is this a good moment
 
     async def quiet(self, conf: dict[str, Any], ask: bool = True) -> None:
+        if ask and self.forced:
+            return
         states = self.hass.states
         if any(s.state not in ("idle", "unavailable", "unknown") for s in states.async_all("assist_satellite")):
             raise NotNow("somebody is talking to Penny")
@@ -315,17 +374,20 @@ class Deploy:
             return
         async with self.lock:
             stuck: tuple[str, str] | None = None
+            unseen = False
             conf = await self.config()
-            if not conf["auto"]:
+            if not conf["auto"] and not self.forced:
                 self.publish("idle")
                 return
             for repo, have, install in ((PENNY, self._have_penny, self._install_penny), (BEACON, self._have_beacon, self._install_beacon)):
                 version = ""
                 try:
                     mine, version = await have(), await self.wanted(repo)
+                    if (known := self.known.get(repo)) and version and number(known) > number(version):
+                        version = known
                     if not mine or not version or number(version) <= number(mine):
                         continue
-                    if (self.data.get("failed") or {}).get(repo) == version:
+                    if (self.data.get("failed") or {}).get(repo) == version and not self.forced:
                         stuck = (repo, version)  # said once; the next version gets a new chance
                         continue
                     if not await install(version, conf):
@@ -338,6 +400,7 @@ class Deploy:
                     return
                 except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, Refused) as err:
                     _LOGGER.debug("Penny deploy: could not look at %s: %s", repo, type(err).__name__)
+                    unseen = True
                     continue
                 except Failed as err:
                     await self._failed(repo, version, str(err))
@@ -346,6 +409,8 @@ class Deploy:
                     _LOGGER.exception("Penny deploy: %s %s", repo, version)
                     await self._failed(repo, version, type(err).__name__)
                     return
+            if not unseen and self.data.pop("force_until", None):  # all of it is on
+                await self.store.async_save(self.data)
             if stuck:
                 self.publish("failed", *stuck, "it could not be installed")
             elif self.expect:
@@ -355,6 +420,7 @@ class Deploy:
 
     async def _failed(self, repo: str, version: str, error: str) -> None:
         self.data.pop("restarting", None)
+        self.data.pop("force_until", None)
         self.expect.discard(repo)
         self.data.setdefault("failed", {})[repo] = version
         await self.store.async_save(self.data)
@@ -366,6 +432,7 @@ class Deploy:
         self.data.pop("restarting", None)
         self.expect.discard(repo)
         self.data["done"][repo] = _stamp()
+        self.seen = (None, {})
         await self.store.async_save(self.data)
         self.publish("idle", repo, version)
         self.hass.bus.async_fire(EVENT, {"status": "done", "app": APPS[repo], "repo": repo, "version": version, "titles": titles})
@@ -549,7 +616,7 @@ class Deploy:
             return {"merged": True}
 
     @callback
-    def hurry(self) -> None:
+    def hurry(self, first: float = HURRY) -> None:
         """Look more often for a while: somebody is waiting for this one."""
         self.hurry_until = dt_util.utcnow() + HURRY_FOR
 
@@ -564,12 +631,12 @@ class Deploy:
 
         if self.cancel_hurry:
             self.cancel_hurry()
-        self.cancel_hurry = async_call_later(self.hass, HURRY, again)
+        self.cancel_hurry = async_call_later(self.hass, first, again)
 
 
 @websocket_api.websocket_command({
     vol.Required("type"): COMMAND,
-    vol.Required("action"): vol.In(("list", "merge", "hold")),
+    vol.Required("action"): vol.In(("list", "merge", "hold", "latest", "install")),
     vol.Optional("repo"): str,
     vol.Optional("number"): int,
     vol.Optional("sha"): str,
@@ -588,6 +655,13 @@ async def ws_deploy(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         return
     if msg["action"] == "list":
         connection.send_result(msg["id"], await deploy.listing())
+        return
+    if msg["action"] in ("latest", "install"):
+        try:
+            connection.send_result(msg["id"], await (deploy.latest() if msg["action"] == "latest" else deploy.install()))
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, Refused) as err:
+            _LOGGER.warning("Penny deploy: could not look for updates: %s", type(err).__name__)
+            connection.send_error(msg["id"], "unclear", str(err) if isinstance(err, Refused) else "GitHub didn't answer. Try again in a minute.")
         return
     try:
         connection.send_result(msg["id"], await deploy.merge(

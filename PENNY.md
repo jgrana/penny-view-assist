@@ -384,4 +384,7 @@ newer one is installed when it is ready and nothing is going on (no timer, nobod
 - Pull requests are merged from the wall with the websocket command `view_assist/penny_deploy`, never a service: services show their data
   to everything that listens, and this one carries the PIN. Five wrong PINs close it for 15 minutes. Only the commit that was shown is merged.
 - Key and PIN: `/config/view_assist/penny_deploy.yaml`, typed in by the owner. `auto: false` there turns self-installing off.
+- **Install now** (2026-12-31): `latest` looks at once and says what is new and what an ordinary install would wait for; `install` skips that
+  waiting for 20 minutes, also over the restart between the two apps, and tries a version that failed once more. No PIN: only what is
+  merged and tested can be installed. A running timer survives the restart, but rings late when it ends during it.
 - Tests: `penny/tests/test_deploy.py`.
