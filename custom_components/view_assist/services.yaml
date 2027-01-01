@@ -601,6 +601,20 @@ penny_memory:
       description: "who said it"
       selector: { text: }
 
+penny_todo:
+  name: "Penny: add a to-do with a due date"
+  description: "Adds to a to-do list, or changes when something on it is due. Without due, a day at the end of the words is used (by Friday)."
+  fields:
+    list:
+      required: true
+      selector: { entity: { domain: todo } }
+    item:
+      required: true
+      selector: { text: }
+    due:
+      description: "YYYY-MM-DD, YYYY-MM-DD HH:MM, or none to take the day away"
+      selector: { text: }
+
 penny_selftest:
   name: "Penny: test herself"
   description: "Sends the requests in /config/view_assist/penny_tests.yaml through the voice pipeline, silently, and checks the answers. The outcome is in sensor.penny_selftest."

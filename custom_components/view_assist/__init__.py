@@ -27,6 +27,7 @@ from .penny import plex as penny_plex
 from .penny import seerr as penny_seerr
 from .penny import research as penny_research
 from .penny import selftest as penny_selftest
+from .penny import todo_due as penny_todo_due
 from .penny import camera_relay as penny_camera_relay
 from .penny import voice as penny_voice
 from .penny import wall_panel as penny_wall_panel
@@ -105,6 +106,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: VAConfigEntry):
         penny_calendar_edit.async_setup(hass, entry)
         # Penny: Home Assistant's own timer commands use her timers
         penny_own_timers.async_setup(hass, entry)
+        # Penny: to-dos get a due date by voice (view_assist.penny_todo)
+        penny_todo_due.async_setup(hass, entry)
         # Penny: the Plex library on the wall, played on the TV (sensor.penny_plex, view_assist.penny_plex)
         await penny_plex.async_setup(hass, entry)
         # Penny: movies and series that aren't on Plex yet, asked for in Seerr (view_assist.penny_seerr)
