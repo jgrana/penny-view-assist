@@ -72,7 +72,7 @@ POLL = timedelta(minutes=5)
 DRAFT_TTL = timedelta(minutes=10)
 WAIT_FOR_PR = timedelta(hours=24)  # then say that no pull request turned up
 WAIT_FOR_MERGE = timedelta(days=14)
-PER_DAY = 5
+PER_DAY = 50  # nobody asks this often; it only stops a runaway (John, 2027-01-01: no daily limit)
 KEEP = 200
 SENSOR = "sensor.penny_changes"
 # What's new: the public repositories, with the name the family sees.
@@ -221,7 +221,7 @@ class Changes:
         if problem := confirm_problem(draft, log.conversation_id, turns, last):
             return {"sent": False, "error": problem}
         if sum(_age(r["at"]) < timedelta(days=1) for r in self.requests) >= PER_DAY:
-            return {"sent": False, "error": f"That is already {PER_DAY} change requests in a day. Try again tomorrow."}
+            return {"sent": False, "error": f"That is already {PER_DAY} change requests in a day. Something may be going wrong: John should have a look."}
         conf = await self._config()
         if not FIRE_URL.match(conf["url"]) or not conf["token"]:
             return {"sent": False, "error": "Change requests are not set up yet."}
